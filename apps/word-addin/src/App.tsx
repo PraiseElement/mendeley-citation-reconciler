@@ -305,9 +305,9 @@ export function WordAddinApp({
                 />
                 <path
                   d="M21.5 8.5a2 2 0 0 0-2-2H16a2.5 2.5 0 0 0-2.5 2.5v11.5a2 2 0 0 1 2-2h4a2 2 0 0 0 2-2v-8Z"
-                  fill="#99f6e4"
+                  fill="#fde68a"
                 />
-                <circle cx="14" cy="5" r="1.6" fill="#e6b05c" />
+                <circle cx="14" cy="5" r="1.6" fill="#6ee7b7" />
               </svg>
             </span>
             <div>

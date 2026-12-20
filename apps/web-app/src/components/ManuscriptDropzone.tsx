@@ -79,7 +79,7 @@ export function ManuscriptDropzone({
           </div>
           <div className="webapp-chip-row">
             <span className="webapp-badge webapp-badge-ok">🔒 Zero Manuscript Upload</span>
-            <span className="webapp-badge webapp-badge-info">⚡ Native Mendeley Cite v3</span>
+            <span className="webapp-badge webapp-badge-warn">⚡ Native Mendeley Cite v3</span>
             <span className="webapp-badge webapp-badge-info">🎨 6 Built-in CSL Styles</span>
           </div>
         </div>
