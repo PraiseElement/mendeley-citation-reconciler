@@ -8,6 +8,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@mcr/core': path.resolve(rootDir, 'packages/core/src/index.ts'),
+      '@mcr/ui': path.resolve(rootDir, 'packages/ui/src/index.ts'),
     },
   },
   test: {

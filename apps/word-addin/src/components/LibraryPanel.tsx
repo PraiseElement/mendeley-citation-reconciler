@@ -14,6 +14,20 @@ import {
   type MendeleyOAuthConfig,
   type PkceChallenge,
 } from '@mcr/core';
+import {
+  AlertTriangleIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  LinkIcon,
+  MendeleyCredentialHelp,
+  SearchIcon,
+  SlidersIcon,
+  StatusDotIcon,
+  UploadIcon,
+} from '@mcr/ui';
 import type { OAuthCallbackPayload } from '../oauth-callback.js';
 
 const OAUTH_CONFIG_STORAGE_KEY = 'mcr.mendeley.oauthConfig.v2';
@@ -89,10 +103,12 @@ export function LibraryPanel({
   const uid = useId();
   const tokenStoreRef = useRef<InMemoryMendeleyTokenStore>(new InMemoryMendeleyTokenStore());
   const pkceRef = useRef<PkceChallenge | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [oauthConfig, setOauthConfig] = useState<StoredOAuthConfig>(loadStoredOAuthConfig);
   const [clientSecret, setClientSecret] = useState('');
   const [hasServerSecret, setHasServerSecret] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const [pendingAuthCode, setPendingAuthCode] = useState('');
   const [manualBearerToken, setManualBearerToken] = useState('');
@@ -174,7 +190,7 @@ export function LibraryPanel({
     const store = tokenStoreRef.current;
     const tokens = store.getTokens();
     if (!tokens) {
-      throw new Error('Not signed in to Mendeley. Sign in or provide a session token first.');
+      throw new Error('Not connected to Mendeley. Connect or provide a session token first.');
     }
     if (tokens.refreshToken && Date.now() > tokens.expiresAt - 60_000) {
       const refreshed = await refreshAccessToken(buildClientOAuthConfig(), tokens.refreshToken);
@@ -203,7 +219,7 @@ export function LibraryPanel({
 
   const exchangeCode = async (code: string, returnedState?: string) => {
     if (!pkceRef.current) {
-      onNotify('Start Mendeley Sign-In first so the PKCE verifier is available.', 'warn');
+      onNotify('Start Mendeley connection first so the PKCE verifier is available.', 'warn');
       return;
     }
     setIsBusy(true);
@@ -229,7 +245,11 @@ export function LibraryPanel({
 
   const handleStartOAuth = async () => {
     if (!oauthConfig.clientId.trim()) {
-      onNotify('Enter your Mendeley OAuth Client ID before signing in.', 'warn');
+      setAdvancedOpen(true);
+      onNotify(
+        'Enter your Mendeley Client ID under Advanced Settings before connecting.',
+        'warn',
+      );
       return;
     }
     setIsBusy(true);
@@ -245,7 +265,7 @@ export function LibraryPanel({
           (result) => {
             if (result.status !== Office.AsyncResultStatus.Succeeded) {
               onNotify(
-                result.error?.message ?? 'Could not open Mendeley sign-in dialog.',
+                result.error?.message ?? 'Could not open Mendeley authorization dialog.',
                 'error',
               );
               return;
@@ -282,12 +302,13 @@ export function LibraryPanel({
         };
         window.addEventListener('message', onMessage);
         if (!popup) {
+          setAdvancedOpen(true);
           onNotify(
-            'Popup was blocked. Allow popups or paste the authorization code manually.',
+            'Popup was blocked. Allow popups or paste the authorization code under Advanced Settings.',
             'warn',
           );
         } else {
-          onNotify('Complete Mendeley sign-in in the opened window.', 'info');
+          onNotify('Complete Mendeley authorization in the opened window.', 'info');
         }
       }
     } catch (err) {
@@ -403,81 +424,127 @@ export function LibraryPanel({
     }
   };
 
+  const handleCopyRedirectUri = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(oauthConfig.redirectUri);
+        onNotify('Copied Redirect URI to clipboard.', 'info');
+      }
+    } catch {
+      // Ignore clipboard permission errors.
+    }
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
-      <section className="mcr-card" aria-labelledby={`${uid}-mendeley-heading`}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.68rem' }}>
+      {/* Option 1: Offline RIS / BibTeX Reference Library (No Authentication Required) */}
+      <section className="mcr-card" aria-labelledby={`${uid}-offline-heading`}>
         <div className="mcr-header-row">
-          <h2 id={`${uid}-mendeley-heading`} className="mcr-section-title">
-            Mendeley API (OAuth 2.0 + PKCE)
+          <h2 id={`${uid}-offline-heading`} className="mcr-section-title">
+            Offline Reference Library (RIS / BibTeX)
           </h2>
-          <div className="mcr-chip-row">
-            {hasServerSecret && (
-              <span className="mcr-badge mcr-badge-success">✓ Server Secret</span>
-            )}
-            <span className={`mcr-badge ${isConnected ? 'mcr-badge-success' : 'mcr-badge-info'}`}>
-              {isConnected ? '● Connected' : '○ Disconnected'}
-            </span>
-          </div>
+          <span className="mcr-badge mcr-badge-info">No sign-in needed</span>
         </div>
         <p className="mcr-muted">
-          Connect Mendeley Reference Manager for live Document UUIDs (native Mode 1 output). Tokens
-          remain strictly in memory.
+          Import <code>.ris</code> or <code>.bib</code> exports directly. Offline libraries use Mode
+          2 (MCR-managed Standalone CSL) style switching.
         </p>
 
         <div className="mcr-grid-two">
           <div className="mcr-field">
-            <label htmlFor={`${uid}-client-id`}>Client ID</label>
+            <label htmlFor={`${uid}-file`}>Reference file (.ris, .bib)</label>
             <input
-              id={`${uid}-client-id`}
-              className="mcr-input"
-              type="text"
-              autoComplete="off"
-              value={oauthConfig.clientId}
-              onChange={(e) => setOauthConfig((prev) => ({ ...prev, clientId: e.target.value }))}
-              placeholder="e.g. 12345"
+              ref={fileInputRef}
+              id={`${uid}-file`}
+              className="visually-hidden"
+              type="file"
+              accept=".ris,.bib,.txt"
+              onChange={(e) => void handleUploadFile(e)}
             />
+            <button
+              type="button"
+              className="mcr-btn mcr-btn-primary"
+              style={{ width: '100%' }}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <UploadIcon size={13} />
+              <span>Import .ris / .bib File</span>
+            </button>
           </div>
           <div className="mcr-field">
-            <label htmlFor={`${uid}-redirect-uri`}>Redirect URI</label>
-            <input
-              id={`${uid}-redirect-uri`}
-              className="mcr-input"
-              type="url"
-              value={oauthConfig.redirectUri}
-              onChange={(e) => setOauthConfig((prev) => ({ ...prev, redirectUri: e.target.value }))}
-            />
+            <label htmlFor={`${uid}-fmt`}>Format</label>
+            <select
+              id={`${uid}-fmt`}
+              className="mcr-select"
+              value={offlineFormat}
+              onChange={(e) => setOfflineFormat(e.target.value as 'auto' | 'ris' | 'bibtex')}
+            >
+              <option value="auto">Auto-detect</option>
+              <option value="ris">RIS</option>
+              <option value="bibtex">BibTeX</option>
+            </select>
           </div>
         </div>
 
-        <div className="mcr-field">
-          <label htmlFor={`${uid}-client-secret`}>
-            {hasServerSecret
-              ? 'Client Secret (optional — configured on server)'
-              : 'Client Secret (from Mendeley "Generate secret")'}
-          </label>
-          <input
-            id={`${uid}-client-secret`}
-            className="mcr-input"
-            type="password"
-            autoComplete="off"
-            value={clientSecret}
-            onChange={(e) => setClientSecret(e.target.value)}
-            placeholder={hasServerSecret ? 'Using Vercel server secret' : 'In-memory only'}
-          />
-        </div>
+        <details className="mcr-ui-disclosure">
+          <summary>
+            <span>Paste RIS or BibTeX entries manually</span>
+            <ChevronDownIcon size={13} className="mcr-ui-disclosure-chevron" />
+          </summary>
+          <div className="mcr-ui-disclosure-body">
+            <div className="mcr-field">
+              <label htmlFor={`${uid}-paste`}>RIS / BibTeX text</label>
+              <textarea
+                id={`${uid}-paste`}
+                className="mcr-textarea"
+                value={offlineText}
+                onChange={(e) => setOfflineText(e.target.value)}
+                placeholder={'TY  - JOUR\nAU  - Smith, Jane\nTI  - Example study\nPY  - 2022\nER  -'}
+              />
+            </div>
+            <div className="mcr-btn-row">
+              <button
+                type="button"
+                className="mcr-btn mcr-btn-primary mcr-btn-sm"
+                onClick={() => handleImportOfflineText('replace')}
+              >
+                Import Library (Replace)
+              </button>
+              <button
+                type="button"
+                className="mcr-btn mcr-btn-sm"
+                onClick={() => handleImportOfflineText('append')}
+              >
+                Append Entries
+              </button>
+            </div>
+          </div>
+        </details>
+      </section>
 
-        <div className="mcr-field">
-          <label htmlFor={`${uid}-proxy-url`}>Token Proxy Endpoint (CORS)</label>
-          <input
-            id={`${uid}-proxy-url`}
-            className="mcr-input"
-            type="text"
-            value={oauthConfig.tokenProxyUrl}
-            onChange={(e) =>
-              setOauthConfig((prev) => ({ ...prev, tokenProxyUrl: e.target.value }))
-            }
-          />
+      {/* Option 2: Direct Mendeley Reference Manager Integration */}
+      <section className="mcr-card" aria-labelledby={`${uid}-mendeley-heading`}>
+        <div className="mcr-header-row">
+          <h2 id={`${uid}-mendeley-heading`} className="mcr-section-title">
+            Mendeley Reference Manager
+          </h2>
+          <div className="mcr-chip-row">
+            {hasServerSecret && (
+              <span className="mcr-badge mcr-badge-success">
+                <CheckIcon size={11} />
+                <span>Server Ready</span>
+              </span>
+            )}
+            <span className={`mcr-badge ${isConnected ? 'mcr-badge-success' : 'mcr-badge-info'}`}>
+              <StatusDotIcon size={7} />
+              <span>{isConnected ? 'Connected' : 'Not Connected'}</span>
+            </span>
+          </div>
         </div>
+        <p className="mcr-muted">
+          Optional direct sync for live Mendeley Document UUIDs and native Mode 1 (Mendeley Cite v3)
+          fields.
+        </p>
 
         <div className="mcr-btn-row">
           <button
@@ -486,12 +553,13 @@ export function LibraryPanel({
             disabled={isBusy}
             onClick={() => void handleStartOAuth()}
           >
-            Sign in with Mendeley
+            <LinkIcon size={13} />
+            <span>{isBusy ? 'Connecting…' : 'Connect to Mendeley'}</span>
           </button>
           {isConnected && (
             <button
               type="button"
-              className="mcr-btn mcr-btn-danger"
+              className="mcr-btn mcr-btn-danger mcr-btn-sm"
               onClick={handleDisconnect}
             >
               Disconnect
@@ -499,57 +567,11 @@ export function LibraryPanel({
           )}
         </div>
 
-        <details>
-          <summary className="mcr-muted" style={{ cursor: 'pointer', fontWeight: 600 }}>
-            Manual auth code or session bearer token
-          </summary>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.5rem' }}>
-            <div className="mcr-field">
-              <label htmlFor={`${uid}-auth-code`}>Authorization code (after sign-in)</label>
-              <input
-                id={`${uid}-auth-code`}
-                className="mcr-input"
-                type="text"
-                autoComplete="off"
-                value={pendingAuthCode}
-                onChange={(e) => setPendingAuthCode(e.target.value)}
-              />
-            </div>
-            <button
-              type="button"
-              className="mcr-btn mcr-btn-sm"
-              disabled={isBusy || !pendingAuthCode.trim()}
-              onClick={() => void exchangeCode(pendingAuthCode)}
-            >
-              Exchange Code
-            </button>
-            <div className="mcr-field">
-              <label htmlFor={`${uid}-bearer`}>Or paste short-lived Bearer access token</label>
-              <input
-                id={`${uid}-bearer`}
-                className="mcr-input"
-                type="password"
-                autoComplete="off"
-                value={manualBearerToken}
-                onChange={(e) => setManualBearerToken(e.target.value)}
-              />
-            </div>
-            <button
-              type="button"
-              className="mcr-btn mcr-btn-sm"
-              disabled={isBusy || !manualBearerToken.trim()}
-              onClick={() => void handleUseManualToken()}
-            >
-              Connect with Token
-            </button>
-          </div>
-        </details>
-
         {isConnected && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <div className="mcr-item-box">
             <div className="mcr-grid-two">
               <div className="mcr-field">
-                <label htmlFor={`${uid}-group`}>Group (optional)</label>
+                <label htmlFor={`${uid}-group`}>Group</label>
                 <select
                   id={`${uid}-group`}
                   className="mcr-select"
@@ -565,7 +587,7 @@ export function LibraryPanel({
                 </select>
               </div>
               <div className="mcr-field">
-                <label htmlFor={`${uid}-folder`}>Collection / Folder (optional)</label>
+                <label htmlFor={`${uid}-folder`}>Collection</label>
                 <select
                   id={`${uid}-folder`}
                   className="mcr-select"
@@ -583,134 +605,235 @@ export function LibraryPanel({
             </div>
             <button
               type="button"
-              className="mcr-btn mcr-btn-primary"
+              className="mcr-btn mcr-btn-primary mcr-btn-sm"
               disabled={isBusy}
               onClick={() => void handleLoadMendeleyDocs()}
             >
-              Load Selected Collection
+              {isBusy ? 'Loading…' : 'Load Selected Collection'}
             </button>
           </div>
         )}
+
+        <MendeleyCredentialHelp redirectUri={oauthConfig.redirectUri} />
+
+        <details
+          className="mcr-ui-disclosure"
+          open={advancedOpen}
+          onToggle={(e) => setAdvancedOpen((e.currentTarget as HTMLDetailsElement).open)}
+        >
+          <summary>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.32rem' }}>
+              <SlidersIcon size={12} />
+              <span>Advanced Settings</span>
+            </span>
+            <ChevronDownIcon size={13} className="mcr-ui-disclosure-chevron" />
+          </summary>
+          <div className="mcr-ui-disclosure-body">
+            <div className="mcr-field">
+              <label htmlFor={`${uid}-client-id`}>Mendeley Client ID</label>
+              <input
+                id={`${uid}-client-id`}
+                className="mcr-input"
+                type="text"
+                autoComplete="off"
+                value={oauthConfig.clientId}
+                onChange={(e) => setOauthConfig((prev) => ({ ...prev, clientId: e.target.value }))}
+                placeholder="e.g. 12345"
+              />
+            </div>
+
+            <div className="mcr-field">
+              <label htmlFor={`${uid}-client-secret`}>
+                {hasServerSecret
+                  ? 'Client Secret (optional — configured on server)'
+                  : 'Client Secret (session memory only, never stored)'}
+              </label>
+              <input
+                id={`${uid}-client-secret`}
+                className="mcr-input"
+                type="password"
+                autoComplete="off"
+                value={clientSecret}
+                onChange={(e) => setClientSecret(e.target.value)}
+                placeholder={hasServerSecret ? 'Using server secret' : 'In-memory only'}
+              />
+            </div>
+
+            <div className="mcr-field">
+              <label htmlFor={`${uid}-redirect-uri`}>Redirect URI</label>
+              <div style={{ display: 'flex', gap: '0.3rem' }}>
+                <input
+                  id={`${uid}-redirect-uri`}
+                  className="mcr-input"
+                  type="url"
+                  value={oauthConfig.redirectUri}
+                  onChange={(e) =>
+                    setOauthConfig((prev) => ({ ...prev, redirectUri: e.target.value }))
+                  }
+                />
+                <button
+                  type="button"
+                  className="mcr-btn mcr-btn-sm"
+                  title="Copy Redirect URI"
+                  onClick={() => void handleCopyRedirectUri()}
+                >
+                  <CopyIcon size={12} />
+                </button>
+              </div>
+            </div>
+
+            <div className="mcr-field">
+              <label htmlFor={`${uid}-proxy-url`}>Token Proxy Endpoint</label>
+              <input
+                id={`${uid}-proxy-url`}
+                className="mcr-input"
+                type="text"
+                value={oauthConfig.tokenProxyUrl}
+                onChange={(e) =>
+                  setOauthConfig((prev) => ({ ...prev, tokenProxyUrl: e.target.value }))
+                }
+              />
+            </div>
+
+            <div className="mcr-field">
+              <label htmlFor={`${uid}-auth-code`}>Manual authorization code</label>
+              <div style={{ display: 'flex', gap: '0.3rem' }}>
+                <input
+                  id={`${uid}-auth-code`}
+                  className="mcr-input"
+                  type="text"
+                  autoComplete="off"
+                  value={pendingAuthCode}
+                  onChange={(e) => setPendingAuthCode(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="mcr-btn mcr-btn-sm"
+                  disabled={isBusy || !pendingAuthCode.trim()}
+                  onClick={() => void exchangeCode(pendingAuthCode)}
+                >
+                  Exchange
+                </button>
+              </div>
+            </div>
+
+            <div className="mcr-field">
+              <label htmlFor={`${uid}-bearer`}>Manual Bearer token</label>
+              <div style={{ display: 'flex', gap: '0.3rem' }}>
+                <input
+                  id={`${uid}-bearer`}
+                  className="mcr-input"
+                  type="password"
+                  autoComplete="off"
+                  value={manualBearerToken}
+                  onChange={(e) => setManualBearerToken(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="mcr-btn mcr-btn-sm"
+                  disabled={isBusy || !manualBearerToken.trim()}
+                  onClick={() => void handleUseManualToken()}
+                >
+                  Verify
+                </button>
+              </div>
+            </div>
+          </div>
+        </details>
       </section>
 
-      <section className="mcr-card" aria-labelledby={`${uid}-offline-heading`}>
-        <h2 id={`${uid}-offline-heading`} className="mcr-section-title">
-          Offline RIS / BibTeX Fallback
-        </h2>
-        <p className="mcr-muted">
-          Offline records without verified Mendeley UUIDs automatically use Mode 2 (MCR-managed
-          Standalone CSL) output.
-        </p>
-        <div className="mcr-grid-two">
-          <div className="mcr-field">
-            <label htmlFor={`${uid}-file`}>Upload .ris or .bib file</label>
-            <input
-              id={`${uid}-file`}
-              className="mcr-input"
-              type="file"
-              accept=".ris,.bib,.txt"
-              onChange={(e) => void handleUploadFile(e)}
-            />
-          </div>
-          <div className="mcr-field">
-            <label htmlFor={`${uid}-fmt`}>Format</label>
-            <select
-              id={`${uid}-fmt`}
-              className="mcr-select"
-              value={offlineFormat}
-              onChange={(e) => setOfflineFormat(e.target.value as 'auto' | 'ris' | 'bibtex')}
-            >
-              <option value="auto">Auto-detect</option>
-              <option value="ris">RIS</option>
-              <option value="bibtex">BibTeX</option>
-            </select>
-          </div>
-        </div>
-        <div className="mcr-field">
-          <label htmlFor={`${uid}-paste`}>Or paste RIS / BibTeX entries</label>
-          <textarea
-            id={`${uid}-paste`}
-            className="mcr-textarea"
-            value={offlineText}
-            onChange={(e) => setOfflineText(e.target.value)}
-            placeholder={'TY  - JOUR\nAU  - Smith, Jane\nTI  - Example study\nPY  - 2022\nER  -'}
-          />
-        </div>
-        <div className="mcr-btn-row">
-          <button
-            type="button"
-            className="mcr-btn mcr-btn-primary"
-            onClick={() => handleImportOfflineText('replace')}
-          >
-            Import Library (Replace)
-          </button>
-          <button
-            type="button"
-            className="mcr-btn"
-            onClick={() => handleImportOfflineText('append')}
-          >
-            Append Entries
-          </button>
-        </div>
-      </section>
-
+      {/* Loaded Reference Library */}
       <section className="mcr-card" aria-labelledby={`${uid}-loaded-heading`}>
         <div className="mcr-header-row">
           <h2 id={`${uid}-loaded-heading`} className="mcr-section-title">
             Loaded References ({references.length})
           </h2>
-          <span
-            className={`mcr-badge ${
-              references.length > 0 && uuidCount === references.length
-                ? 'mcr-badge-success'
-                : uuidCount > 0
-                  ? 'mcr-badge-warn'
-                  : 'mcr-badge-info'
-            }`}
-          >
-            {uuidCount === references.length && references.length > 0
-              ? '✓ UUID Parity (Native Mode 1 Ready)'
-              : `${uuidCount}/${references.length} Mendeley UUIDs`}
-          </span>
+          {references.length > 0 && (
+            <span
+              className={`mcr-badge ${
+                uuidCount === references.length ? 'mcr-badge-success' : 'mcr-badge-warn'
+              }`}
+            >
+              {uuidCount === references.length ? (
+                <>
+                  <CheckCircleIcon size={11} />
+                  <span>UUID Parity (Mode 1)</span>
+                </>
+              ) : (
+                <>
+                  <AlertTriangleIcon size={11} />
+                  <span>
+                    {uuidCount}/{references.length} UUIDs
+                  </span>
+                </>
+              )}
+            </span>
+          )}
         </div>
         <p className="mcr-muted">Source: {librarySourceLabel}</p>
 
         <div role="search" aria-label="Filter loaded references">
           <div className="mcr-field">
-            <label htmlFor={`${uid}-ref-search`}>Search library</label>
-            <input
-              id={`${uid}-ref-search`}
-              className="mcr-input"
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Title, author, year, DOI, or UUID…"
-            />
+            <label htmlFor={`${uid}-ref-search`} className="visually-hidden">
+              Search library
+            </label>
+            <div className="mcr-search-wrap">
+              <SearchIcon size={13} className="mcr-search-icon" />
+              <input
+                id={`${uid}-ref-search`}
+                className="mcr-input mcr-input-search"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search title, author, year, or DOI…"
+              />
+            </div>
           </div>
         </div>
 
-        {filteredReferences.length === 0 ? (
-          <p className="mcr-muted">No matching references loaded yet.</p>
+        {references.length === 0 ? (
+          <div className="mcr-empty-state">
+            No references loaded yet. Import a RIS/BibTeX file or connect Mendeley above.
+          </div>
+        ) : filteredReferences.length === 0 ? (
+          <div className="mcr-empty-state">No loaded references match &ldquo;{searchQuery}&rdquo;.</div>
         ) : (
           <ul className="mcr-list">
-            {filteredReferences.slice(0, 50).map((ref) => (
+            {filteredReferences.slice(0, 60).map((ref) => (
               <li key={ref.source_record_key} className="mcr-ref-row">
-                <div style={{ fontWeight: 650 }}>
+                <div style={{ fontWeight: 600, wordBreak: 'break-word' }}>
                   {ref.csl.title ?? '(Untitled reference)'}
                 </div>
                 <div className="mcr-muted">
                   {formatReferenceAuthors(ref)} ({getReferenceYear(ref.csl) ?? 'n.d.'})
                   {ref.csl['container-title'] ? ` · ${ref.csl['container-title']}` : ''}
                 </div>
-                <div className="mcr-chip-row" style={{ marginTop: '0.25rem' }}>
+                <div className="mcr-chip-row" style={{ marginTop: '0.15rem' }}>
                   <span
                     className={`mcr-badge ${
-                      ref.mendeley_uuid ? 'mcr-badge-success' : 'mcr-badge-warn'
+                      ref.mendeley_uuid ? 'mcr-badge-success' : 'mcr-badge-info'
                     }`}
                   >
-                    {ref.mendeley_uuid ? '✓ UUID' : `⚠ Offline (${ref.source_kind})`}
+                    {ref.mendeley_uuid ? (
+                      <>
+                        <CheckIcon size={10} />
+                        <span>UUID</span>
+                      </>
+                    ) : (
+                      <span>{ref.source_kind}</span>
+                    )}
                   </span>
-                  {ref.doi && <span className="mcr-badge mcr-badge-info">DOI: {ref.doi}</span>}
+                  {ref.doi && (
+                    <a
+                      className="mcr-doi-link"
+                      href={`https://doi.org/${encodeURI(ref.doi)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <span>{ref.doi}</span>
+                      <ExternalLinkIcon size={10} />
+                    </a>
+                  )}
                 </div>
               </li>
             ))}

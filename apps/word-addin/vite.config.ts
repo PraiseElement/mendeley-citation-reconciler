@@ -30,6 +30,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@mcr/core': path.resolve(appDir, '../../packages/core/src/index.ts'),
+      '@mcr/ui': path.resolve(appDir, '../../packages/ui/src/index.ts'),
     },
   },
   server: {

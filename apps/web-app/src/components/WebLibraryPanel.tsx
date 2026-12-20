@@ -14,6 +14,20 @@ import {
   type MendeleyOAuthConfig,
   type PkceChallenge,
 } from '@mcr/core';
+import {
+  AlertTriangleIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  LinkIcon,
+  MendeleyCredentialHelp,
+  SearchIcon,
+  SlidersIcon,
+  StatusDotIcon,
+  UploadIcon,
+} from '@mcr/ui';
 import { WEB_OAUTH_CHANNEL_NAME, type WebOAuthCallbackPayload } from '../oauth-callback.js';
 import { createSampleWebLibrary, readBrowserFileText } from '../state/manuscriptSession.js';
 
@@ -93,10 +107,12 @@ export function WebLibraryPanel({
   const uid = useId();
   const tokenStoreRef = useRef(new InMemoryMendeleyTokenStore());
   const pkceRef = useRef<PkceChallenge | null>(null);
+  const offlineFileRef = useRef<HTMLInputElement | null>(null);
 
   const [oauthConfig, setOauthConfig] = useState<StoredWebOAuthConfig>(loadStoredConfig);
   const [clientSecret, setClientSecret] = useState('');
   const [hasServerSecret, setHasServerSecret] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const [pendingAuthCode, setPendingAuthCode] = useState('');
   const [manualBearerToken, setManualBearerToken] = useState('');
@@ -137,7 +153,7 @@ export function WebLibraryPanel({
         }
       })
       .catch(() => {
-        // Running without serverless endpoint (e.g. unit test or static file preview).
+        // Running without serverless endpoint.
       });
     return () => {
       cancelled = true;
@@ -178,7 +194,7 @@ export function WebLibraryPanel({
     const store = tokenStoreRef.current;
     const tokens = store.getTokens();
     if (!tokens) {
-      throw new Error('Not connected to Mendeley. Sign in or paste a session token first.');
+      throw new Error('Not connected to Mendeley. Connect or provide a session token first.');
     }
     if (tokens.refreshToken && Date.now() > tokens.expiresAt - 60_000) {
       const refreshed = await refreshAccessToken(buildOAuthConfig(), tokens.refreshToken);
@@ -207,7 +223,7 @@ export function WebLibraryPanel({
 
   const exchangeCode = async (code: string, returnedState?: string) => {
     if (!pkceRef.current) {
-      onNotify('Start Mendeley Sign-In first to generate a PKCE verifier.', 'warn');
+      onNotify('Start Mendeley connection first to generate a PKCE verifier.', 'warn');
       return;
     }
     setIsBusy(true);
@@ -230,7 +246,11 @@ export function WebLibraryPanel({
 
   const handleStartOAuth = async () => {
     if (!oauthConfig.clientId.trim()) {
-      onNotify('Enter your Mendeley OAuth Client ID before signing in.', 'warn');
+      setAdvancedOpen(true);
+      onNotify(
+        'Enter your Mendeley App Client ID under Advanced Settings before connecting.',
+        'warn',
+      );
       return;
     }
     setIsBusy(true);
@@ -271,12 +291,13 @@ export function WebLibraryPanel({
 
       const popup = window.open(authUrl, 'mcr-web-mendeley-oauth', 'width=540,height=700');
       if (!popup) {
+        setAdvancedOpen(true);
         onNotify(
-          'Popup blocked by browser. Allow popups or paste the authorization code manually.',
+          'Popup blocked by browser. Allow popups or paste the authorization code under Advanced Settings.',
           'warn',
         );
       } else {
-        onNotify('Complete Mendeley sign-in in the opened popup window.', 'info');
+        onNotify('Complete Mendeley authorization in the opened window.', 'info');
       }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to start OAuth flow.', 'error');
@@ -389,89 +410,124 @@ export function WebLibraryPanel({
     }
   };
 
+  const handleCopyRedirectUri = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(oauthConfig.redirectUri);
+        onNotify('Copied Redirect URI to clipboard.', 'info');
+      }
+    } catch {
+      // Ignore clipboard permission errors.
+    }
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <div className="webapp-grid-two">
-        <section className="webapp-card" aria-labelledby={`${uid}-oauth-title`}>
+        {/* Option 1: Offline RIS / BibTeX Import (No Authentication Required) */}
+        <section className="webapp-card" aria-labelledby={`${uid}-offline-title`}>
           <div className="webapp-header-row">
-            <h2 id={`${uid}-oauth-title`} className="webapp-section-title">
-              Mendeley API (OAuth 2.0 + PKCE)
+            <h2 id={`${uid}-offline-title`} className="webapp-section-title">
+              Offline Reference Import (RIS / BibTeX)
             </h2>
-            <div className="webapp-chip-row">
-              {hasServerSecret && (
-                <span className="webapp-badge webapp-badge-ok">✓ Server Secret Ready</span>
-              )}
-              <span
-                className={`webapp-badge ${isConnected ? 'webapp-badge-ok' : 'webapp-badge-info'}`}
-              >
-                {isConnected ? '● Connected' : '○ Disconnected'}
-              </span>
-            </div>
+            <span className="webapp-badge webapp-badge-info">No account required</span>
           </div>
           <p className="webapp-muted">
-            Connect your Mendeley Reference Manager account to fetch live Document UUIDs for native
-            Mode 1 (Mendeley Cite v3) output. Tokens remain strictly in memory.
+            Import exported <code>.ris</code> or <code>.bib</code> files from Mendeley, Zotero, or
+            EndNote. Records without Mendeley UUIDs use Mode 2 (MCR-managed Standalone CSL).
           </p>
 
           <div className="webapp-grid-two">
             <div className="webapp-field">
-              <label htmlFor={`${uid}-client-id`}>Client ID</label>
+              <label htmlFor={`${uid}-offline-file`}>Import from file (.ris, .bib)</label>
               <input
-                id={`${uid}-client-id`}
-                className="webapp-input"
-                type="text"
-                autoComplete="off"
-                value={oauthConfig.clientId}
-                onChange={(e) =>
-                  setOauthConfig((prev) => ({ ...prev, clientId: e.target.value }))
-                }
-                placeholder="e.g. 12345"
+                ref={offlineFileRef}
+                id={`${uid}-offline-file`}
+                className="visually-hidden"
+                type="file"
+                accept=".ris,.bib,.txt"
+                onChange={(e) => void handleUploadOfflineFile(e)}
               />
+              <button
+                type="button"
+                className="webapp-btn"
+                style={{ justifyContent: 'flex-start' }}
+                onClick={() => offlineFileRef.current?.click()}
+              >
+                <UploadIcon size={14} />
+                <span>Choose .ris or .bib File</span>
+              </button>
             </div>
             <div className="webapp-field">
-              <label htmlFor={`${uid}-client-secret`}>
-                {hasServerSecret
-                  ? 'Client Secret (optional — configured on server)'
-                  : 'Client Secret (from Mendeley "Generate secret")'}
-              </label>
-              <input
-                id={`${uid}-client-secret`}
-                className="webapp-input"
-                type="password"
-                autoComplete="off"
-                value={clientSecret}
-                onChange={(e) => setClientSecret(e.target.value)}
-                placeholder={hasServerSecret ? 'Using Vercel server secret' : 'In-memory only'}
-              />
+              <label htmlFor={`${uid}-offline-fmt`}>Import format</label>
+              <select
+                id={`${uid}-offline-fmt`}
+                className="webapp-select"
+                value={offlineFormat}
+                onChange={(e) => setOfflineFormat(e.target.value as 'auto' | 'ris' | 'bibtex')}
+              >
+                <option value="auto">Auto-detect</option>
+                <option value="ris">RIS</option>
+                <option value="bibtex">BibTeX</option>
+              </select>
             </div>
           </div>
 
-          <div className="webapp-grid-two">
-            <div className="webapp-field">
-              <label htmlFor={`${uid}-redirect-uri`}>Redirect URI</label>
-              <input
-                id={`${uid}-redirect-uri`}
-                className="webapp-input"
-                type="url"
-                value={oauthConfig.redirectUri}
-                onChange={(e) =>
-                  setOauthConfig((prev) => ({ ...prev, redirectUri: e.target.value }))
-                }
-              />
-            </div>
-            <div className="webapp-field">
-              <label htmlFor={`${uid}-proxy-url`}>Token Proxy Endpoint (CORS)</label>
-              <input
-                id={`${uid}-proxy-url`}
-                className="webapp-input"
-                type="text"
-                value={oauthConfig.tokenProxyUrl}
-                onChange={(e) =>
-                  setOauthConfig((prev) => ({ ...prev, tokenProxyUrl: e.target.value }))
-                }
-              />
+          <div className="webapp-field">
+            <label htmlFor={`${uid}-offline-text`}>Or paste RIS / BibTeX entries</label>
+            <textarea
+              id={`${uid}-offline-text`}
+              className="webapp-textarea"
+              value={offlineText}
+              onChange={(e) => setOfflineText(e.target.value)}
+              placeholder={'TY  - JOUR\nAU  - Smith, Jane\nTI  - Example study\nPY  - 2023\nER  -'}
+            />
+          </div>
+
+          <div className="webapp-btn-row">
+            <button
+              type="button"
+              className="webapp-btn webapp-btn-primary"
+              onClick={() => handleImportOffline('replace')}
+            >
+              Import Library (Replace)
+            </button>
+            <button
+              type="button"
+              className="webapp-btn"
+              onClick={() => handleImportOffline('append')}
+            >
+              Append Entries
+            </button>
+          </div>
+        </section>
+
+        {/* Option 2: Direct Mendeley API Integration */}
+        <section className="webapp-card" aria-labelledby={`${uid}-oauth-title`}>
+          <div className="webapp-header-row">
+            <h2 id={`${uid}-oauth-title`} className="webapp-section-title">
+              Mendeley Reference Manager
+            </h2>
+            <div className="webapp-chip-row">
+              {hasServerSecret && (
+                <span className="webapp-badge webapp-badge-ok">
+                  <CheckIcon size={12} />
+                  <span>Server Configured</span>
+                </span>
+              )}
+              <span
+                className={`webapp-badge ${isConnected ? 'webapp-badge-ok' : 'webapp-badge-info'}`}
+              >
+                <StatusDotIcon size={7} />
+                <span>{isConnected ? 'Connected' : 'Not Connected'}</span>
+              </span>
             </div>
           </div>
+          <p className="webapp-muted">
+            Optional direct connection via Mendeley OAuth 2.0 + PKCE. Retrieves your collections
+            with live Document UUIDs for native Mendeley Cite v3 output. Session tokens stay
+            strictly in memory.
+          </p>
 
           <div className="webapp-btn-row">
             <button
@@ -480,7 +536,8 @@ export function WebLibraryPanel({
               disabled={isBusy}
               onClick={() => void handleStartOAuth()}
             >
-              Sign in with Mendeley
+              <LinkIcon size={14} />
+              <span>{isBusy ? 'Connecting…' : 'Connect to Mendeley'}</span>
             </button>
             <button
               type="button"
@@ -504,64 +561,11 @@ export function WebLibraryPanel({
             )}
           </div>
 
-          <details>
-            <summary className="webapp-muted" style={{ cursor: 'pointer', fontWeight: 600 }}>
-              Manual auth code or session bearer token
-            </summary>
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '0.5rem',
-                marginTop: '0.5rem',
-              }}
-            >
-              <div className="webapp-field">
-                <label htmlFor={`${uid}-auth-code`}>Authorization code</label>
-                <input
-                  id={`${uid}-auth-code`}
-                  className="webapp-input"
-                  type="text"
-                  autoComplete="off"
-                  value={pendingAuthCode}
-                  onChange={(e) => setPendingAuthCode(e.target.value)}
-                />
-              </div>
-              <button
-                type="button"
-                className="webapp-btn webapp-btn-sm"
-                disabled={isBusy || !pendingAuthCode.trim()}
-                onClick={() => void exchangeCode(pendingAuthCode)}
-              >
-                Exchange Code
-              </button>
-              <div className="webapp-field">
-                <label htmlFor={`${uid}-bearer`}>Or short-lived Bearer access token</label>
-                <input
-                  id={`${uid}-bearer`}
-                  className="webapp-input"
-                  type="password"
-                  autoComplete="off"
-                  value={manualBearerToken}
-                  onChange={(e) => setManualBearerToken(e.target.value)}
-                />
-              </div>
-              <button
-                type="button"
-                className="webapp-btn webapp-btn-sm"
-                disabled={isBusy || !manualBearerToken.trim()}
-                onClick={() => void handleConnectBearer()}
-              >
-                Connect with Token
-              </button>
-            </div>
-          </details>
-
           {isConnected && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <div className="webapp-item-box">
               <div className="webapp-grid-two">
                 <div className="webapp-field">
-                  <label htmlFor={`${uid}-group`}>Group (optional)</label>
+                  <label htmlFor={`${uid}-group`}>Group</label>
                   <select
                     id={`${uid}-group`}
                     className="webapp-select"
@@ -577,7 +581,7 @@ export function WebLibraryPanel({
                   </select>
                 </div>
                 <div className="webapp-field">
-                  <label htmlFor={`${uid}-folder`}>Collection / Folder (optional)</label>
+                  <label htmlFor={`${uid}-folder`}>Collection / Folder</label>
                   <select
                     id={`${uid}-folder`}
                     className="webapp-select"
@@ -593,99 +597,187 @@ export function WebLibraryPanel({
                   </select>
                 </div>
               </div>
-              <button
-                type="button"
-                className="webapp-btn webapp-btn-primary"
-                disabled={isBusy}
-                onClick={() => void handleLoadMendeleyDocs()}
-              >
-                Load Selected Collection
-              </button>
+              <div>
+                <button
+                  type="button"
+                  className="webapp-btn webapp-btn-primary webapp-btn-sm"
+                  disabled={isBusy}
+                  onClick={() => void handleLoadMendeleyDocs()}
+                >
+                  {isBusy ? 'Loading Collection…' : 'Load Selected Collection'}
+                </button>
+              </div>
             </div>
           )}
-        </section>
 
-        <section className="webapp-card" aria-labelledby={`${uid}-offline-title`}>
-          <h2 id={`${uid}-offline-title`} className="webapp-section-title">
-            Offline RIS / BibTeX Import
-          </h2>
-          <p className="webapp-muted">
-            No API account? Export `.ris` or `.bib` from Mendeley, Zotero, or EndNote. Records
-            without Mendeley UUIDs cleanly use Mode 2 (MCR-managed Standalone CSL).
-          </p>
-          <div className="webapp-grid-two">
-            <div className="webapp-field">
-              <label htmlFor={`${uid}-offline-file`}>Upload .ris or .bib file</label>
-              <input
-                id={`${uid}-offline-file`}
-                className="webapp-input"
-                type="file"
-                accept=".ris,.bib,.txt"
-                onChange={(e) => void handleUploadOfflineFile(e)}
-              />
+          <MendeleyCredentialHelp redirectUri={oauthConfig.redirectUri} />
+
+          <details
+            className="mcr-ui-disclosure"
+            open={advancedOpen}
+            onToggle={(e) => setAdvancedOpen((e.currentTarget as HTMLDetailsElement).open)}
+          >
+            <summary>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                <SlidersIcon size={13} />
+                <span>Advanced Settings (Client ID, Secret &amp; Manual Token)</span>
+              </span>
+              <ChevronDownIcon className="mcr-ui-disclosure-chevron" />
+            </summary>
+            <div className="mcr-ui-disclosure-body">
+              <div className="webapp-grid-two">
+                <div className="webapp-field">
+                  <label htmlFor={`${uid}-client-id`}>Mendeley Client ID</label>
+                  <input
+                    id={`${uid}-client-id`}
+                    className="webapp-input"
+                    type="text"
+                    autoComplete="off"
+                    value={oauthConfig.clientId}
+                    onChange={(e) =>
+                      setOauthConfig((prev) => ({ ...prev, clientId: e.target.value }))
+                    }
+                    placeholder="e.g. 12345"
+                  />
+                </div>
+                <div className="webapp-field">
+                  <label htmlFor={`${uid}-client-secret`}>
+                    {hasServerSecret
+                      ? 'Client Secret (optional — configured on server)'
+                      : 'Client Secret (in-memory only, never stored)'}
+                  </label>
+                  <input
+                    id={`${uid}-client-secret`}
+                    className="webapp-input"
+                    type="password"
+                    autoComplete="off"
+                    value={clientSecret}
+                    onChange={(e) => setClientSecret(e.target.value)}
+                    placeholder={hasServerSecret ? 'Using server secret' : 'Session memory only'}
+                  />
+                </div>
+              </div>
+
+              <div className="webapp-grid-two">
+                <div className="webapp-field">
+                  <label htmlFor={`${uid}-redirect-uri`}>Redirect URI</label>
+                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                    <input
+                      id={`${uid}-redirect-uri`}
+                      className="webapp-input"
+                      type="url"
+                      value={oauthConfig.redirectUri}
+                      onChange={(e) =>
+                        setOauthConfig((prev) => ({ ...prev, redirectUri: e.target.value }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="webapp-btn webapp-btn-sm"
+                      title="Copy Redirect URI"
+                      onClick={() => void handleCopyRedirectUri()}
+                    >
+                      <CopyIcon size={13} />
+                    </button>
+                  </div>
+                </div>
+                <div className="webapp-field">
+                  <label htmlFor={`${uid}-proxy-url`}>Token Proxy Endpoint</label>
+                  <input
+                    id={`${uid}-proxy-url`}
+                    className="webapp-input"
+                    type="text"
+                    value={oauthConfig.tokenProxyUrl}
+                    onChange={(e) =>
+                      setOauthConfig((prev) => ({ ...prev, tokenProxyUrl: e.target.value }))
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="webapp-grid-two">
+                <div className="webapp-field">
+                  <label htmlFor={`${uid}-auth-code`}>Manual authorization code</label>
+                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                    <input
+                      id={`${uid}-auth-code`}
+                      className="webapp-input"
+                      type="text"
+                      autoComplete="off"
+                      value={pendingAuthCode}
+                      onChange={(e) => setPendingAuthCode(e.target.value)}
+                      placeholder="Paste code if popup blocked"
+                    />
+                    <button
+                      type="button"
+                      className="webapp-btn webapp-btn-sm"
+                      disabled={isBusy || !pendingAuthCode.trim()}
+                      onClick={() => void exchangeCode(pendingAuthCode)}
+                    >
+                      Exchange
+                    </button>
+                  </div>
+                </div>
+                <div className="webapp-field">
+                  <label htmlFor={`${uid}-bearer`}>Manual session Bearer token</label>
+                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                    <input
+                      id={`${uid}-bearer`}
+                      className="webapp-input"
+                      type="password"
+                      autoComplete="off"
+                      value={manualBearerToken}
+                      onChange={(e) => setManualBearerToken(e.target.value)}
+                      placeholder="Short-lived token"
+                    />
+                    <button
+                      type="button"
+                      className="webapp-btn webapp-btn-sm"
+                      disabled={isBusy || !manualBearerToken.trim()}
+                      onClick={() => void handleConnectBearer()}
+                    >
+                      Verify
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div className="webapp-field">
-              <label htmlFor={`${uid}-offline-fmt`}>Format</label>
-              <select
-                id={`${uid}-offline-fmt`}
-                className="webapp-select"
-                value={offlineFormat}
-                onChange={(e) => setOfflineFormat(e.target.value as 'auto' | 'ris' | 'bibtex')}
-              >
-                <option value="auto">Auto-detect</option>
-                <option value="ris">RIS</option>
-                <option value="bibtex">BibTeX</option>
-              </select>
-            </div>
-          </div>
-          <div className="webapp-field">
-            <label htmlFor={`${uid}-offline-text`}>Or paste RIS / BibTeX entries</label>
-            <textarea
-              id={`${uid}-offline-text`}
-              className="webapp-textarea"
-              value={offlineText}
-              onChange={(e) => setOfflineText(e.target.value)}
-              placeholder={'TY  - JOUR\nAU  - Smith, Jane\nTI  - Example study\nPY  - 2023\nER  -'}
-            />
-          </div>
-          <div className="webapp-btn-row">
-            <button
-              type="button"
-              className="webapp-btn webapp-btn-primary"
-              onClick={() => handleImportOffline('replace')}
-            >
-              Import Library (Replace)
-            </button>
-            <button
-              type="button"
-              className="webapp-btn"
-              onClick={() => handleImportOffline('append')}
-            >
-              Append Entries
-            </button>
-          </div>
+          </details>
         </section>
       </div>
 
+      {/* High-Density Bibliographic Reference Table */}
       <section className="webapp-card" aria-labelledby={`${uid}-loaded-title`}>
         <div className="webapp-header-row">
-          <h2 id={`${uid}-loaded-title`} className="webapp-section-title">
-            Loaded References ({references.length})
-          </h2>
+          <div>
+            <h2 id={`${uid}-loaded-title`} className="webapp-section-title">
+              Loaded References ({references.length})
+            </h2>
+            <p className="webapp-muted">
+              Source: <strong>{sourceLabel}</strong> · {uuidCount} of {references.length} verified
+              Mendeley UUIDs
+            </p>
+          </div>
           <div className="webapp-chip-row">
-            <span
-              className={`webapp-badge ${
-                references.length > 0 && uuidCount === references.length
-                  ? 'webapp-badge-ok'
-                  : uuidCount > 0
-                    ? 'webapp-badge-warn'
-                    : 'webapp-badge-info'
-              }`}
-            >
-              {references.length > 0 && uuidCount === references.length
-                ? '✓ UUID Parity — Native Mode 1 Ready'
-                : '⚠ Offline Records — Mode 2 Standalone CSL'}
-            </span>
+            {references.length > 0 && (
+              <span
+                className={`webapp-badge ${
+                  uuidCount === references.length ? 'webapp-badge-ok' : 'webapp-badge-warn'
+                }`}
+              >
+                {uuidCount === references.length ? (
+                  <>
+                    <CheckCircleIcon size={13} />
+                    <span>UUID Parity — Native Mode 1 Ready</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangleIcon size={13} />
+                    <span>Offline Records — Mode 2 Standalone CSL</span>
+                  </>
+                )}
+              </span>
+            )}
             <button
               type="button"
               className="webapp-btn webapp-btn-sm webapp-btn-primary"
@@ -696,26 +788,35 @@ export function WebLibraryPanel({
             </button>
           </div>
         </div>
-        <p className="webapp-muted">
-          Source: {sourceLabel} · {uuidCount}/{references.length} verified Mendeley UUIDs
-        </p>
 
         <div role="search" aria-label="Filter loaded references">
           <div className="webapp-field">
-            <label htmlFor={`${uid}-search`}>Search references</label>
-            <input
-              id={`${uid}-search`}
-              className="webapp-input"
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter by title, author surname, year, journal, DOI, or UUID…"
-            />
+            <label htmlFor={`${uid}-search`} className="visually-hidden">
+              Search references
+            </label>
+            <div className="webapp-search-wrap">
+              <SearchIcon size={15} className="webapp-search-icon" />
+              <input
+                id={`${uid}-search`}
+                className="webapp-input webapp-input-search"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search by author surname, year, title, journal, DOI, or UUID…"
+              />
+            </div>
           </div>
         </div>
 
-        {filteredRefs.length === 0 ? (
-          <p className="webapp-muted">No matching references loaded yet.</p>
+        {references.length === 0 ? (
+          <div className="webapp-empty-state">
+            No references loaded yet. Import a RIS or BibTeX library on the left, or connect to
+            Mendeley Reference Manager on the right.
+          </div>
+        ) : filteredRefs.length === 0 ? (
+          <div className="webapp-empty-state">
+            No loaded references match &ldquo;{searchQuery}&rdquo;.
+          </div>
         ) : (
           <div
             tabIndex={0}
@@ -729,24 +830,27 @@ export function WebLibraryPanel({
                 {
                   '--label-2': '"Authors / Year"',
                   '--label-3': '"Journal / DOI"',
-                  '--label-4': '"Identity"',
+                  '--label-4': '"Source / UUID"',
                 } as React.CSSProperties
               }
             >
-              <caption id={`${uid}-refs-caption`}>Loaded CSL-JSON reference library</caption>
+              <caption id={`${uid}-refs-caption`}>
+                Showing {Math.min(filteredRefs.length, 150)} of {filteredRefs.length} matching
+                references
+              </caption>
               <thead>
                 <tr>
                   <th scope="col">Title</th>
-                  <th scope="col">Authors / Year</th>
-                  <th scope="col">Journal / DOI</th>
-                  <th scope="col">Identity</th>
+                  <th scope="col">Authors &amp; Year</th>
+                  <th scope="col">Journal &amp; DOI</th>
+                  <th scope="col">Identifier</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredRefs.slice(0, 100).map((ref) => (
+                {filteredRefs.slice(0, 150).map((ref) => (
                   <tr key={ref.source_record_key}>
                     <th scope="row">{ref.csl.title ?? '(Untitled)'}</th>
-                    <td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
                       {formatAuthors(ref)} ({getReferenceYear(ref.csl) ?? 'n.d.'})
                     </td>
                     <td>
@@ -758,17 +862,25 @@ export function WebLibraryPanel({
                           target="_blank"
                           rel="noopener noreferrer"
                         >
-                          ↗ {ref.doi}
+                          <span>{ref.doi}</span>
+                          <ExternalLinkIcon size={11} />
                         </a>
                       )}
                     </td>
                     <td>
                       <span
                         className={`webapp-badge ${
-                          ref.mendeley_uuid ? 'webapp-badge-ok' : 'webapp-badge-warn'
+                          ref.mendeley_uuid ? 'webapp-badge-ok' : 'webapp-badge-info'
                         }`}
                       >
-                        {ref.mendeley_uuid ? '✓ Mendeley UUID' : `⚠ ${ref.source_kind}`}
+                        {ref.mendeley_uuid ? (
+                          <>
+                            <CheckIcon size={11} />
+                            <span>Mendeley UUID</span>
+                          </>
+                        ) : (
+                          <span>{ref.source_kind}</span>
+                        )}
                       </span>
                     </td>
                   </tr>

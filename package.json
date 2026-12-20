@@ -13,7 +13,7 @@
   "scripts": {
     "inspect": "tsx scripts/inspect-mendeley.ts",
     "diff": "tsx scripts/diff-docx.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p packages/core/tsconfig.json --noEmit && tsc -p apps/word-addin/tsconfig.json --noEmit && tsc -p apps/web-app/tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p packages/core/tsconfig.json --noEmit && tsc -p packages/ui/tsconfig.json --noEmit && tsc -p apps/word-addin/tsconfig.json --noEmit && tsc -p apps/web-app/tsconfig.json --noEmit",
     "dev:word-addin": "npm --workspace @mcr/word-addin run dev",
     "dev:web-app": "npm --workspace @mcr/web-app run dev",
     "validate:word-addin": "npx -y office-addin-manifest validate apps/word-addin/manifest.xml",

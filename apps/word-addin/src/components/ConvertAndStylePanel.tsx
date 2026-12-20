@@ -18,6 +18,15 @@ import {
   type SwitchStyleResult,
   type XmlElement,
 } from '@mcr/core';
+import {
+  CheckCircleIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  DownloadIcon,
+  RefreshIcon,
+  ShieldCheckIcon,
+  XCircleIcon,
+} from '@mcr/ui';
 
 export interface ConvertAndStylePanelProps {
   approvedCount: number;
@@ -216,13 +225,14 @@ export function ConvertAndStylePanel({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.68rem' }}>
       {staleError && (
         <div className="mcr-banner mcr-banner-danger" role="alert">
           <strong>Document Changed Since Last Scan:</strong> {staleError}
           <div className="mcr-btn-row" style={{ marginTop: '0.45rem' }}>
             <button type="button" className="mcr-btn mcr-btn-sm mcr-btn-primary" onClick={onRescan}>
-              Rescan Document
+              <RefreshIcon size={12} />
+              <span>Rescan Document</span>
             </button>
           </div>
         </div>
@@ -233,23 +243,27 @@ export function ConvertAndStylePanel({
           Convert Approved Citations
         </h2>
         <p className="mcr-muted">
-          SHA-256 checksum verification runs immediately before writing so edits made during review
-          are never overwritten. Originals remain recoverable.
+          Verifies the SHA-256 document snapshot before inserting smart citation Content Controls into{' '}
+          <strong>{documentName}</strong>.
         </p>
         <div className="mcr-metrics">
           <div className="mcr-metric">
             <span className="mcr-metric-value">{approvedCount}</span>
-            <span className="mcr-metric-label">✓ To Convert</span>
+            <span className="mcr-metric-label">
+              <CheckIcon size={11} style={{ color: 'var(--mcr-ok-accent)' }} />
+              <span>To Convert</span>
+            </span>
           </div>
           <div className="mcr-metric">
             <span className="mcr-metric-value">{skippedCount}</span>
-            <span className="mcr-metric-label">— Skipped</span>
+            <span className="mcr-metric-label">Skipped</span>
           </div>
         </div>
         <div className="mcr-btn-row">
           <button
             type="button"
             className="mcr-btn mcr-btn-primary"
+            style={{ width: '100%' }}
             disabled={isBusy || approvedCount === 0}
             onClick={onConvert}
           >
@@ -260,10 +274,10 @@ export function ConvertAndStylePanel({
 
       <section className="mcr-card" aria-labelledby={`${uid}-style-heading`}>
         <h2 id={`${uid}-style-heading`} className="mcr-section-title">
-          Live Citation Style Switcher
+          Citation Style
         </h2>
         <p className="mcr-muted">
-          Switch smart citations and bibliography in place across all supported CSL 1.0.2 styles.
+          Switch inserted smart citations and bibliography across supported CSL 1.0.2 styles.
         </p>
         <div className="mcr-btn-row">
           {styles.map((style) => (
@@ -291,7 +305,7 @@ export function ConvertAndStylePanel({
 
         {preview.citations.length > 0 && (
           <div>
-            <h3 className="mcr-card-title" style={{ marginBottom: '0.3rem' }}>
+            <h3 className="mcr-card-title" style={{ marginBottom: '0.28rem' }}>
               In-Text Citations ({activeStyleId})
             </h3>
             <div className="mcr-chip-row">
@@ -306,7 +320,7 @@ export function ConvertAndStylePanel({
 
         {preview.bibliographyEntries.length > 0 && (
           <div>
-            <h3 className="mcr-card-title" style={{ marginBottom: '0.3rem' }}>
+            <h3 className="mcr-card-title" style={{ marginBottom: '0.28rem' }}>
               Formatted Bibliography ({preview.bibliographyEntries.length})
             </h3>
             <div className="mcr-paper-preview">
@@ -331,19 +345,29 @@ export function ConvertAndStylePanel({
                 lastConvertResult.preservation.passed ? 'mcr-badge-success' : 'mcr-badge-danger'
               }`}
             >
-              {lastConvertResult.preservation.passed
-                ? '✓ Preservation Passed'
-                : '✕ Preservation Issue'}
+              {lastConvertResult.preservation.passed ? (
+                <>
+                  <CheckCircleIcon size={11} />
+                  <span>Preservation Passed</span>
+                </>
+              ) : (
+                <>
+                  <XCircleIcon size={11} />
+                  <span>Preservation Issue</span>
+                </>
+              )}
             </span>
           </div>
 
           <div className="mcr-chip-row">
             <span className="mcr-badge mcr-badge-info">{lastConvertResult.managedLabel}</span>
             <span className="mcr-badge mcr-badge-success">
-              ✓ Converted {lastConvertResult.auditReport.totalConverted}
+              <CheckIcon size={10} />
+              <span>Converted {lastConvertResult.auditReport.totalConverted}</span>
             </span>
             <span className="mcr-badge mcr-badge-info">
-              {lastConvertResult.preservation.byteIdenticalParts.length} parts byte-identical
+              <ShieldCheckIcon size={11} />
+              <span>{lastConvertResult.preservation.byteIdenticalParts.length} parts identical</span>
             </span>
           </div>
 
@@ -363,46 +387,55 @@ export function ConvertAndStylePanel({
             </ul>
           )}
 
-          <div className="mcr-table-wrap">
-            <table className="mcr-table">
-              <thead>
-                <tr>
-                  <th>OOXML Element</th>
-                  <th>Before</th>
-                  <th>After</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(
-                  [
-                    ['Tables', 'tables'],
-                    ['Equations', 'equations'],
-                    ['Drawings', 'drawings'],
-                    ['Comments', 'commentRanges'],
-                    ['Tracked ins.', 'trackedInsertions'],
-                    ['Tracked del.', 'trackedDeletions'],
-                    ['Footnotes', 'footnoteRefs'],
-                    ['Smart citations', 'smartCitationSdts'],
-                  ] as const
-                ).map(([label, key]) => (
-                  <tr key={key}>
-                    <td>{label}</td>
-                    <td>{lastConvertResult.preservation.countsBefore[key]}</td>
-                    <td>{lastConvertResult.preservation.countsAfter[key]}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <details className="mcr-ui-disclosure">
+            <summary>
+              <span>OOXML Structural Verification Counts</span>
+              <ChevronDownIcon size={12} className="mcr-ui-disclosure-chevron" />
+            </summary>
+            <div className="mcr-ui-disclosure-body" style={{ padding: 0 }}>
+              <div className="mcr-table-wrap" style={{ border: 0, borderRadius: 0 }}>
+                <table className="mcr-table">
+                  <thead>
+                    <tr>
+                      <th>OOXML Element</th>
+                      <th>Before</th>
+                      <th>After</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(
+                      [
+                        ['Tables', 'tables'],
+                        ['Equations', 'equations'],
+                        ['Drawings', 'drawings'],
+                        ['Comments', 'commentRanges'],
+                        ['Tracked ins.', 'trackedInsertions'],
+                        ['Tracked del.', 'trackedDeletions'],
+                        ['Footnotes', 'footnoteRefs'],
+                        ['Smart citations', 'smartCitationSdts'],
+                      ] as const
+                    ).map(([label, key]) => (
+                      <tr key={key}>
+                        <td>{label}</td>
+                        <td>{lastConvertResult.preservation.countsBefore[key]}</td>
+                        <td>{lastConvertResult.preservation.countsAfter[key]}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </details>
 
           <div className="mcr-btn-row">
             <button type="button" className="mcr-btn mcr-btn-primary" onClick={handleDownloadDocx}>
-              Download Reconciled .docx
+              <DownloadIcon size={13} />
+              <span>Download Reconciled .docx</span>
             </button>
-            <button type="button" className="mcr-btn" onClick={handleDownloadCsv}>
+            <button type="button" className="mcr-btn mcr-btn-sm" onClick={handleDownloadCsv}>
               Export Audit CSV
             </button>
-            <button type="button" className="mcr-btn" onClick={handleDownloadJson}>
+            <button type="button" className="mcr-btn mcr-btn-sm" onClick={handleDownloadJson}>
               Export Audit JSON
             </button>
           </div>

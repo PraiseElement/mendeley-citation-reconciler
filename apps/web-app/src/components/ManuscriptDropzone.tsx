@@ -1,4 +1,11 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import {
+  CheckCircleIcon,
+  DownloadIcon,
+  FileWordIcon,
+  ShieldCheckIcon,
+  UploadIcon,
+} from '@mcr/ui';
 import type { WebManuscriptSession } from '../state/manuscriptSession.js';
 
 export interface ManuscriptDropzoneProps {
@@ -19,7 +26,20 @@ export function ManuscriptDropzone({
   onContinueToLibrary,
 }: ManuscriptDropzoneProps) {
   const uid = useId();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  const validateAndSelect = (file: File) => {
+    if (!file.name.toLowerCase().endsWith('.docx')) {
+      setValidationError(
+        `Unsupported file "${file.name}". Please select a Microsoft Word OpenXML (.docx) document.`,
+      );
+      return;
+    }
+    setValidationError(null);
+    onSelectDocxFile(file);
+  };
 
   const handleDragOver = (event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -35,54 +55,38 @@ export function ManuscriptDropzone({
     setIsDragActive(false);
     const file = event.dataTransfer.files?.[0];
     if (file) {
-      onSelectDocxFile(file);
+      validateAndSelect(file);
     }
   };
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
-      onSelectDocxFile(file);
+      validateAndSelect(file);
     }
     event.target.value = '';
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
-      <section className="webapp-card webapp-hero-card" aria-labelledby={`${uid}-upload-title`}>
-        <svg
-          className="webapp-hero-ornament"
-          width="148"
-          height="148"
-          viewBox="0 0 148 148"
-          fill="none"
-          aria-hidden="true"
-        >
-          <circle cx="74" cy="74" r="66" stroke="currentColor" strokeWidth="1" strokeDasharray="4 4" />
-          <circle cx="74" cy="74" r="46" stroke="currentColor" strokeWidth="1" />
-          <ellipse cx="74" cy="74" rx="64" ry="24" transform="rotate(-24 74 74)" stroke="currentColor" strokeWidth="1" />
-          <ellipse cx="74" cy="74" rx="64" ry="24" transform="rotate(24 74 74)" stroke="currentColor" strokeWidth="1" />
-          <circle cx="74" cy="74" r="4" fill="currentColor" />
-          <circle cx="122" cy="52" r="3" fill="currentColor" />
-          <circle cx="31" cy="96" r="3" fill="currentColor" />
-        </svg>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <section className="webapp-card" aria-labelledby={`${uid}-upload-title`}>
         <div className="webapp-header-row">
           <div>
-            <p className="webapp-eyebrow">Stage I · Archival Manuscript Ingestion</p>
             <h2 id={`${uid}-upload-title`} className="webapp-section-title">
-              Upload Manuscript (.docx)
+              Manuscript (.docx)
             </h2>
             <p className="webapp-muted">
-              Turn plain-text citations like <code>(Smith et al., 2020)</code> into genuine,
-              style-switchable smart citations in seconds — 100% locally inside your browser.
+              Select a Word manuscript containing plain-text author-date citations such as{' '}
+              <code>(Smith et al., 2020)</code> or <code>Smith et al. (2020)</code>.
             </p>
           </div>
-          <div className="webapp-chip-row">
-            <span className="webapp-badge webapp-badge-ok">🔒 Zero Manuscript Upload</span>
-            <span className="webapp-badge webapp-badge-warn">⚡ Native Mendeley Cite v3</span>
-            <span className="webapp-badge webapp-badge-info">🎨 6 Built-in CSL Styles</span>
-          </div>
         </div>
+
+        {validationError && (
+          <div className="webapp-banner webapp-banner-danger" role="alert">
+            {validationError}
+          </div>
+        )}
 
         <div
           className={`webapp-dropzone${isDragActive ? ' webapp-dropzone-active' : ''}`}
@@ -90,85 +94,63 @@ export function ManuscriptDropzone({
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
-            <span className="webapp-brand-mark" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-                <path
-                  d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7l-5-5Z"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinejoin="round"
-                />
-                <path d="M14 2v5h5" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                <path
-                  d="M9 13h6M9 17h4"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-              </svg>
+          <span className="webapp-dropzone-icon">
+            <FileWordIcon size={24} />
+          </span>
+
+          <div>
+            <strong style={{ display: 'block', fontSize: '0.94rem' }}>
+              {isLoading ? 'Reading and indexing manuscript…' : 'Drop your Word manuscript here'}
+            </strong>
+            <span className="webapp-muted">
+              Supported format: Microsoft Word OpenXML (<code>.docx</code>)
             </span>
-            <div style={{ flex: '1 1 16rem' }}>
-              <strong style={{ display: 'block', fontSize: '0.96rem' }}>
-                Select or Drop Your Word Manuscript (.docx)
-              </strong>
-              <span className="webapp-muted">
-                Tables, equations, footnotes, comments, tracked changes, and existing Mendeley
-                fields are preserved byte-safely via SHA-256 verification.
-              </span>
-            </div>
           </div>
 
-          <div className="webapp-field">
-            <label htmlFor={`${uid}-docx-input`}>
-              Drag and drop a .docx manuscript here, or choose a file
-            </label>
-            <input
-              id={`${uid}-docx-input`}
-              className="webapp-input"
-              type="file"
-              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-              disabled={isLoading}
-              onChange={handleFileChange}
-            />
-          </div>
+          <label htmlFor={`${uid}-docx-input`} className="visually-hidden">
+            Drag and drop a .docx manuscript here, or choose a file
+          </label>
+          <input
+            ref={fileInputRef}
+            id={`${uid}-docx-input`}
+            className="visually-hidden"
+            type="file"
+            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            disabled={isLoading}
+            onChange={handleFileChange}
+          />
 
-          <div className="webapp-btn-row">
+          <div className="webapp-btn-row" style={{ justifyContent: 'center' }}>
             <button
               type="button"
               className="webapp-btn webapp-btn-primary"
               disabled={isLoading}
-              onClick={onLoadDemo}
+              onClick={() => fileInputRef.current?.click()}
             >
-              {isLoading ? 'Loading…' : 'Load Demo Manuscript & Library'}
+              <UploadIcon size={15} />
+              <span>{isLoading ? 'Processing…' : 'Select .docx Manuscript'}</span>
             </button>
-            <span className="webapp-muted">
-              Try a complete oncology &amp; docking manuscript with colliding citations in 1 click.
-            </span>
+            <button
+              type="button"
+              className="webapp-btn"
+              disabled={isLoading}
+              onClick={() => {
+                setValidationError(null);
+                onLoadDemo();
+              }}
+            >
+              Load Demo Manuscript &amp; Library
+            </button>
           </div>
         </div>
 
-        <div className="webapp-hero-grid">
-          <div className="webapp-feature-tile">
-            <strong>1. Bibliography Mining</strong>
-            <p className="webapp-muted">
-              Automatically parses your existing plain-text References section to enrich in-text
-              citations with full titles, journals, and DOIs before matching.
-            </p>
-          </div>
-          <div className="webapp-feature-tile">
-            <strong>2. Precision Disambiguation</strong>
-            <p className="webapp-muted">
-              Dynamic renormalized scoring flags same-author/same-year collisions and near-ties
-              (&lt;15 pt margin) for human approval rather than guessing silently.
-            </p>
-          </div>
-          <div className="webapp-feature-tile">
-            <strong>3. Dual Smart Output</strong>
-            <p className="webapp-muted">
-              Writes native Mendeley Cite v3 controls when Mendeley UUIDs are connected, or clean
-              MCR Standalone CSL controls for offline RIS/BibTeX libraries.
-            </p>
+        <div className="webapp-support-note">
+          <ShieldCheckIcon size={16} style={{ marginTop: '0.12rem', color: 'var(--mcr-ok-accent)' }} />
+          <div>
+            <strong>Privacy &amp; Document Integrity:</strong> Your manuscript is parsed entirely in
+            browser memory and never uploaded to a server. Tables, equations, footnotes, comments,
+            tracked changes, and existing smart fields are verified against a SHA-256 source
+            snapshot.
           </div>
         </div>
       </section>
@@ -176,10 +158,18 @@ export function ManuscriptDropzone({
       {session && (
         <section className="webapp-card" aria-labelledby={`${uid}-snapshot-title`}>
           <div className="webapp-header-row">
-            <h2 id={`${uid}-snapshot-title`} className="webapp-section-title">
-              Immutable Source Snapshot
-            </h2>
-            <span className="webapp-badge webapp-badge-ok">✓ Loaded Locally</span>
+            <div>
+              <h2 id={`${uid}-snapshot-title`} className="webapp-section-title">
+                Immutable Source Snapshot
+              </h2>
+              <p className="webapp-muted">
+                <strong>{session.fileName}</strong> · {(session.byteLength / 1024).toFixed(1)} kB
+              </p>
+            </div>
+            <span className="webapp-badge webapp-badge-ok">
+              <CheckCircleIcon size={13} />
+              <span>Indexed Locally</span>
+            </span>
           </div>
 
           <div className="webapp-metrics">
@@ -187,11 +177,11 @@ export function ManuscriptDropzone({
               <span className="webapp-metric-value">
                 {(session.byteLength / 1024).toFixed(1)} kB
               </span>
-              <span className="webapp-metric-label">{session.fileName}</span>
+              <span className="webapp-metric-label">File size</span>
             </div>
             <div className="webapp-metric">
               <span className="webapp-metric-value">{session.extraction.totalParagraphs}</span>
-              <span className="webapp-metric-label">Paragraphs indexed</span>
+              <span className="webapp-metric-label">Paragraphs</span>
             </div>
             <div className="webapp-metric">
               <span className="webapp-metric-value">{session.extraction.occurrences.length}</span>
@@ -207,7 +197,7 @@ export function ManuscriptDropzone({
               <span className="webapp-metric-value">
                 {session.extraction.existingSmartCitationCount}
               </span>
-              <span className="webapp-metric-label">Protected smart fields</span>
+              <span className="webapp-metric-label">Existing smart fields</span>
             </div>
           </div>
 
@@ -225,7 +215,8 @@ export function ManuscriptDropzone({
               Continue to Reference Library
             </button>
             <button type="button" className="webapp-btn" onClick={onDownloadOriginal}>
-              Download Untouched Original .docx
+              <DownloadIcon size={14} />
+              <span>Download Original .docx</span>
             </button>
           </div>
         </section>

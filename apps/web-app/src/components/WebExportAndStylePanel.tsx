@@ -18,6 +18,14 @@ import {
   type SwitchStyleResult,
   type XmlElement,
 } from '@mcr/core';
+import {
+  CheckCircleIcon,
+  CheckIcon,
+  DownloadIcon,
+  RefreshIcon,
+  ShieldCheckIcon,
+  XCircleIcon,
+} from '@mcr/ui';
 
 export interface WebExportPayload {
   kind: 'docx' | 'csv' | 'json';
@@ -191,6 +199,8 @@ export function WebExportAndStylePanel({
 
   const activeBytes = lastStyleResult?.updatedBytes ?? lastConvertResult?.reconciledBytes ?? null;
   const baseName = fileName.replace(/\.docx$/i, '') || 'manuscript';
+  const activeStyleTitle =
+    styles.find((s) => s.key === activeStyleId)?.descriptor.title ?? activeStyleId;
 
   useEffect(() => {
     if (!activeBytes) {
@@ -238,7 +248,7 @@ export function WebExportAndStylePanel({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       {staleError && (
         <div className="webapp-banner webapp-banner-danger" role="alert">
           <strong>Document Checksum Mismatch:</strong> {staleError}
@@ -248,7 +258,8 @@ export function WebExportAndStylePanel({
               className="webapp-btn webapp-btn-sm webapp-btn-primary"
               onClick={onRescan}
             >
-              Rescan Manuscript
+              <RefreshIcon size={13} />
+              <span>Rescan Manuscript</span>
             </button>
           </div>
         </div>
@@ -258,11 +269,11 @@ export function WebExportAndStylePanel({
         <div className="webapp-header-row">
           <div>
             <h2 id={`${uid}-convert-title`} className="webapp-section-title">
-              Convert &amp; Validate Manuscript
+              Convert &amp; Export Manuscript
             </h2>
             <p className="webapp-muted">
-              Applies surgical run-boundary OOXML splitting to a clone of your original .docx while
-              verifying SHA-256 checksums and structural element preservation.
+              Writes smart citation controls into a non-destructive copy of{' '}
+              <strong>{fileName}</strong> and verifies OOXML structural integrity.
             </p>
           </div>
           {lastConvertResult && (
@@ -271,19 +282,46 @@ export function WebExportAndStylePanel({
               className="webapp-btn webapp-btn-primary"
               onClick={handleDownloadDocx}
             >
-              Quick Download (.docx)
+              <DownloadIcon size={15} />
+              <span>Quick Download (.docx)</span>
             </button>
           )}
         </div>
 
         <div className="webapp-metrics">
           <div className="webapp-metric">
-            <span className="webapp-metric-value">{approvedCount}</span>
-            <span className="webapp-metric-label">✓ To Convert</span>
+            <span className="webapp-metric-value">
+              {lastConvertResult ? lastConvertResult.auditReport.totalConverted : approvedCount}
+            </span>
+            <span className="webapp-metric-label">
+              {lastConvertResult ? 'Citations converted' : 'Approved to convert'}
+            </span>
           </div>
           <div className="webapp-metric">
             <span className="webapp-metric-value">{skippedCount}</span>
-            <span className="webapp-metric-label">— Skipped</span>
+            <span className="webapp-metric-label">Citations skipped</span>
+          </div>
+          <div className="webapp-metric">
+            <span className="webapp-metric-value" style={{ fontSize: '1.02rem' }}>
+              {activeStyleTitle}
+            </span>
+            <span className="webapp-metric-label">Citation style</span>
+          </div>
+          <div className="webapp-metric">
+            <span className="webapp-metric-value" style={{ fontSize: '0.96rem' }}>
+              {lastConvertResult ? lastConvertResult.managedLabel : 'Pending conversion'}
+            </span>
+            <span className="webapp-metric-label">Output mode</span>
+          </div>
+          <div className="webapp-metric">
+            <span className="webapp-metric-value" style={{ fontSize: '0.96rem' }}>
+              {!lastConvertResult
+                ? 'Awaiting run'
+                : lastConvertResult.preservation.passed
+                  ? 'Verified'
+                  : 'Attention needed'}
+            </span>
+            <span className="webapp-metric-label">Preservation check</span>
           </div>
         </div>
 
@@ -301,11 +339,11 @@ export function WebExportAndStylePanel({
 
       <section className="webapp-card" aria-labelledby={`${uid}-style-title`}>
         <h2 id={`${uid}-style-title`} className="webapp-section-title">
-          Live In-Browser Style Switcher
+          Citation Style Switcher
         </h2>
         <p className="webapp-muted">
-          Switch between author-date and numeric journal styles instantaneously — both in-text
-          citations and the formatted bibliography update inside your downloadable .docx.
+          Switch between author-date and numbered journal formats after conversion; both in-text
+          citations and the generated bibliography update inside the exported document.
         </p>
         <div className="webapp-btn-row">
           {styles.map((style) => (
@@ -373,19 +411,29 @@ export function WebExportAndStylePanel({
                 lastConvertResult.preservation.passed ? 'webapp-badge-ok' : 'webapp-badge-danger'
               }`}
             >
-              {lastConvertResult.preservation.passed
-                ? '✓ Preservation Passed'
-                : '✕ Preservation Issue'}
+              {lastConvertResult.preservation.passed ? (
+                <>
+                  <CheckCircleIcon size={12} />
+                  <span>Preservation Passed</span>
+                </>
+              ) : (
+                <>
+                  <XCircleIcon size={12} />
+                  <span>Preservation Issue</span>
+                </>
+              )}
             </span>
           </div>
 
           <div className="webapp-chip-row">
             <span className="webapp-badge webapp-badge-info">{lastConvertResult.managedLabel}</span>
             <span className="webapp-badge webapp-badge-ok">
-              ✓ Converted {lastConvertResult.auditReport.totalConverted}
+              <CheckIcon size={11} />
+              <span>Converted {lastConvertResult.auditReport.totalConverted}</span>
             </span>
             <span className="webapp-badge webapp-badge-info">
-              {lastConvertResult.preservation.byteIdenticalParts.length} parts byte-identical
+              <ShieldCheckIcon size={12} />
+              <span>{lastConvertResult.preservation.byteIdenticalParts.length} parts byte-identical</span>
             </span>
           </div>
 
@@ -394,6 +442,23 @@ export function WebExportAndStylePanel({
               <strong>Fallback Reason:</strong> {lastConvertResult.fallbackReason}
             </div>
           )}
+
+          <div className="webapp-btn-row">
+            <button
+              type="button"
+              className="webapp-btn webapp-btn-primary"
+              onClick={handleDownloadDocx}
+            >
+              <DownloadIcon size={15} />
+              <span>Download Reconciled .docx</span>
+            </button>
+            <button type="button" className="webapp-btn" onClick={handleDownloadCsv}>
+              Export Audit CSV
+            </button>
+            <button type="button" className="webapp-btn" onClick={handleDownloadJson}>
+              Export Audit JSON
+            </button>
+          </div>
 
           <p className="webapp-muted">
             <strong>Source SHA-256:</strong>{' '}
@@ -501,22 +566,6 @@ export function WebExportAndStylePanel({
                 </tbody>
               </table>
             </div>
-          </div>
-
-          <div className="webapp-btn-row">
-            <button
-              type="button"
-              className="webapp-btn webapp-btn-primary"
-              onClick={handleDownloadDocx}
-            >
-              Download Reconciled .docx
-            </button>
-            <button type="button" className="webapp-btn" onClick={handleDownloadCsv}>
-              Export Audit CSV
-            </button>
-            <button type="button" className="webapp-btn" onClick={handleDownloadJson}>
-              Export Audit JSON
-            </button>
           </div>
         </section>
       )}

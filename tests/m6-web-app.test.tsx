@@ -15,6 +15,7 @@ import {
 
 afterEach(() => {
   cleanup();
+  document.documentElement.removeAttribute('data-theme');
 });
 
 async function buildSimpleOfflineDocx(): Promise<Uint8Array> {
@@ -58,6 +59,19 @@ describe('Milestone 6 — Standalone Web App (Zero Word / Office.js Dependency)'
     const exported: WebExportPayload[] = [];
     render(<WebApp onExport={(payload) => exported.push(payload)} />);
 
+    // Verify theme selector (Auto / Light / Dark)
+    fireEvent.click(screen.getByRole('button', { name: 'Dark' }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    fireEvent.click(screen.getByRole('button', { name: 'Light' }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+
+    // Validate non-.docx file rejection
+    const badFile = new File(['not a docx'], 'legacy.pdf', { type: 'application/pdf' });
+    fireEvent.change(screen.getByLabelText(/Drag and drop a \.docx manuscript/i), {
+      target: { files: [badFile] },
+    });
+    expect(screen.getByRole('alert').textContent).toMatch(/Unsupported file/i);
+
     // Load built-in demo manuscript & UUID-backed Mendeley library
     fireEvent.click(screen.getByRole('button', { name: /Load Demo Manuscript & Library/i }));
 
@@ -80,7 +94,7 @@ describe('Milestone 6 — Standalone Web App (Zero Word / Office.js Dependency)'
     const previewButtons = screen.getAllByRole('button', { name: /Preview in Manuscript/i });
     fireEvent.click(previewButtons[0]!);
     await waitFor(() => {
-      expect(screen.getByText(/● Selected Citation/i)).toBeTruthy();
+      expect(screen.getByText(/Selected Citation/i)).toBeTruthy();
     });
 
     // Resolve ambiguous Adeyemi et al., 2021 collision and batch-approve both identical occurrences
@@ -103,14 +117,16 @@ describe('Milestone 6 — Standalone Web App (Zero Word / Office.js Dependency)'
     });
 
     // Navigate to Convert & Export and convert all 6 approved citations
-    fireEvent.click(screen.getByRole('button', { name: /Proceed to Convert & Export \(6 Approved\)/i }));
+    fireEvent.click(
+      screen.getByRole('button', { name: /Proceed to Convert & Export \(6 Approved\)/i }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Convert 6 Citations' }));
 
     await waitFor(() => {
-      expect(screen.getByText(/✓ Preservation Passed/i)).toBeTruthy();
+      expect(screen.getByText('Preservation Passed')).toBeTruthy();
     });
     expect(screen.getAllByText(/Mendeley Cite/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/✓ Converted 6/i)).toBeTruthy();
+    expect(screen.getByText('Converted 6')).toBeTruthy();
 
     // Switch live citation style APA -> Vancouver inside browser
     fireEvent.click(screen.getByRole('button', { name: /^Vancouver$/i }));
@@ -142,16 +158,18 @@ describe('Milestone 6 — Standalone Web App (Zero Word / Office.js Dependency)'
     expect(typeof csvExport.content).toBe('string');
     expect(csvExport.content as string).toContain('occurrence_id,paragraph_index,action');
     expect(typeof jsonExport.content).toBe('string');
-    const parsedJson = JSON.parse(jsonExport.content as string) as { totalConverted: number; sourceSha256: string };
+    const parsedJson = JSON.parse(jsonExport.content as string) as {
+      totalConverted: number;
+      sourceSha256: string;
+    };
     expect(parsedJson.totalConverted).toBe(6);
     expect(parsedJson.sourceSha256).toBe(expectedSha);
   }, 15_000);
 
-  it('honestly falls back to Mode 2 (MCR-managed Standalone CSL) with zero spoofed webextension1.xml on offline RIS imports', async () => {
+  it('honestly falls back to Mode 2 (MCR-managed Standalone CSL) with zero spoofed webextension1.xml on offline RIS imports and supports Skip decision', async () => {
     const exported: WebExportPayload[] = [];
     render(<WebApp onExport={(payload) => exported.push(payload)} />);
 
-    // Upload a .docx file via file input
     const bytes = await buildSimpleOfflineDocx();
     const file = new File([new Uint8Array(bytes)], 'offline-draft.docx', {
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -189,23 +207,30 @@ ER  -`,
     fireEvent.click(screen.getByRole('button', { name: /Import Library \(Replace\)/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/⚠ Offline Records — Mode 2 Standalone CSL/i)).toBeTruthy();
+      expect(screen.getByText(/Offline Records — Mode 2 Standalone CSL/i)).toBeTruthy();
     });
 
-    // Proceed to Review -> Convert & Export using default auto adapter mode
+    // Proceed to Review, skip one citation and keep one approved, then convert
     fireEvent.click(screen.getByRole('button', { name: /Continue to Review/i }));
     await waitFor(() => {
       expect(screen.getByText(/Citation Review Queue \(2\/2\)/i)).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Proceed to Convert & Export \(2 Approved\)/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'Convert 2 Citations' }));
+    const skipButtons = screen.getAllByRole('button', { name: /^Skip$/i });
+    fireEvent.click(skipButtons[1]!);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Proceed to Convert & Export \(1 Approved\)/i }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Convert 1 Citations' }));
 
     await waitFor(() => {
-      expect(screen.getAllByText(/MCR-managed \(Standalone CSL\)/i).length).toBeGreaterThanOrEqual(1);
+      expect(
+        screen.getAllByText(/MCR-managed \(Standalone CSL\)/i).length,
+      ).toBeGreaterThanOrEqual(1);
     });
     expect(screen.getByText(/Fallback Reason:/i)).toBeTruthy();
-    expect(screen.getByText(/✓ Preservation Passed/i)).toBeTruthy();
+    expect(screen.getByText('Preservation Passed')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /Download Reconciled \.docx/i }));
     expect(exported).toHaveLength(1);

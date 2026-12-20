@@ -12,6 +12,13 @@ import {
   type OccurrenceReconciliationResult,
   type SwitchStyleResult,
 } from '@mcr/core';
+import {
+  BrandMarkIcon,
+  ChevronDownIcon,
+  FileWordIcon,
+  StatusDotIcon,
+  ThemeSelector,
+} from '@mcr/ui';
 import { ConvertAndStylePanel } from './components/ConvertAndStylePanel.js';
 import { LibraryPanel } from './components/LibraryPanel.js';
 import { ReviewWorkspace } from './components/ReviewWorkspace.js';
@@ -288,33 +295,10 @@ export function WordAddinApp({
       <header className="mcr-header">
         <div className="mcr-header-row">
           <div className="mcr-brand-lockup">
-            <span className="mcr-brand-mark" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 28 28" fill="none">
-                <circle
-                  cx="14"
-                  cy="14"
-                  r="11"
-                  stroke="#e6b05c"
-                  strokeWidth="1.3"
-                  strokeDasharray="2.5 2.5"
-                  opacity="0.88"
-                />
-                <path
-                  d="M6.5 8.5a2 2 0 0 1 2-2h3.5a2.5 2.5 0 0 1 2.5 2.5v11.5a2 2 0 0 0-2-2H8.5a2 2 0 0 1-2-2v-8Z"
-                  fill="currentColor"
-                />
-                <path
-                  d="M21.5 8.5a2 2 0 0 0-2-2H16a2.5 2.5 0 0 0-2.5 2.5v11.5a2 2 0 0 1 2-2h4a2 2 0 0 0 2-2v-8Z"
-                  fill="#fde68a"
-                />
-                <circle cx="14" cy="5" r="1.6" fill="#6ee7b7" />
-              </svg>
+            <span className="mcr-brand-mark">
+              <BrandMarkIcon size={14} />
             </span>
-            <div>
-              <p className="mcr-eyebrow">Scholarly Word Instrument · CSL 1.0.2</p>
-              <h1 className="mcr-title">Mendeley Citation Reconciler</h1>
-              <p className="mcr-subtitle">{activeBridge.hostLabel}</p>
-            </div>
+            <h1 className="mcr-title">Mendeley Citation Reconciler</h1>
           </div>
 
           <div className="mcr-chip-row">
@@ -322,65 +306,73 @@ export function WordAddinApp({
               className={`mcr-badge ${
                 activeBridge.hostMode === 'word' ? 'mcr-badge-success' : 'mcr-badge-info'
               }`}
+              title={activeBridge.hostLabel}
             >
-              {activeBridge.hostMode === 'word' ? '● Word Live' : '◐ Preview Mode'}
+              <StatusDotIcon size={7} />
+              <span>{activeBridge.hostMode === 'word' ? 'Word Live' : 'Preview Mode'}</span>
             </span>
-            <div className="mcr-theme-group" role="group" aria-label="Task pane theme">
-              {(['system', 'light', 'dark'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className="mcr-theme-btn"
-                  aria-pressed={theme === mode}
-                  onClick={() => setTheme(mode)}
-                >
-                  {mode === 'system' ? 'Auto' : mode === 'light' ? 'Light' : 'Dark'}
-                </button>
-              ))}
-            </div>
+            <ThemeSelector value={theme} onChange={setTheme} ariaLabel="Task pane theme" />
           </div>
         </div>
         {activeBridge.hostMode === 'preview' && activeBridge.loadPreviewDocument && (
-          <div className="mcr-field" style={{ marginTop: '0.5rem' }}>
-            <label htmlFor="mcr-preview-docx-input">
-              Preview .docx ({activeBridge.getDocumentName()})
-            </label>
-            <input
-              id="mcr-preview-docx-input"
-              className="mcr-input"
-              type="file"
-              accept=".docx"
-              onChange={(e) => void handleLoadPreviewDocx(e)}
-            />
-          </div>
+          <details className="mcr-ui-disclosure">
+            <summary style={{ padding: '0.32rem 0.52rem', fontSize: '0.73rem' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                <FileWordIcon size={13} />
+                <span>Preview Document: {activeBridge.getDocumentName()}</span>
+              </span>
+              <ChevronDownIcon size={13} className="mcr-ui-disclosure-chevron" />
+            </summary>
+            <div className="mcr-ui-disclosure-body" style={{ padding: '0.45rem 0.55rem' }}>
+              <div className="mcr-field">
+                <label htmlFor="mcr-preview-docx-input">
+                  Load custom .docx for browser preview
+                </label>
+                <input
+                  id="mcr-preview-docx-input"
+                  className="mcr-input"
+                  type="file"
+                  accept=".docx"
+                  onChange={(e) => void handleLoadPreviewDocx(e)}
+                />
+              </div>
+            </div>
+          </details>
         )}
       </header>
 
       <nav className="mcr-nav" aria-label="Task pane sections">
-        <button
-          type="button"
-          className="mcr-tab"
-          aria-current={tab === 'library' ? 'page' : undefined}
-          onClick={() => setTab('library')}
-        >
-          1. Library ({references.length})
-        </button>
-        <button
-          type="button"
-          className="mcr-tab"
-          aria-current={tab === 'review' ? 'page' : undefined}
-          onClick={() => setTab('review')}
-        >
-          2. Scan &amp; Review ({results.length})
-        </button>
-        <button
-          type="button"
-          className="mcr-tab"
-          aria-current={tab === 'convert' ? 'page' : undefined}
-          onClick={() => setTab('convert')}
-        >
-          3. Convert &amp; Style
-        </button>
+        <div className="mcr-nav-segmented">
+          <button
+            type="button"
+            className="mcr-tab"
+            aria-current={tab === 'library' ? 'page' : undefined}
+            onClick={() => setTab('library')}
+          >
+            <span>Library</span>
+            <span className="mcr-tab-count">{references.length}</span>
+          </button>
+          <button
+            type="button"
+            className="mcr-tab"
+            aria-current={tab === 'review' ? 'page' : undefined}
+            onClick={() => setTab('review')}
+          >
+            <span>Review</span>
+            <span className="mcr-tab-count">{results.length}</span>
+          </button>
+          <button
+            type="button"
+            className="mcr-tab"
+            aria-current={tab === 'convert' ? 'page' : undefined}
+            onClick={() => setTab('convert')}
+          >
+            <span>Convert</span>
+            {conversionPayload.approved.length > 0 && (
+              <span className="mcr-tab-count">{conversionPayload.approved.length}</span>
+            )}
+          </button>
+        </div>
       </nav>
 
       <main className="mcr-main">

@@ -1,0 +1,358 @@
+/* ==========================================================================
+   MCR Shared Design System — Minimalist Academic Professionalism
+   Retains archival ivory / true dark charcoal surfaces, Newsreader + Plus Jakarta Sans
+   + JetBrains Mono typography, and restrained burgundy/crimson brand identity.
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  /* Typography */
+  --mcr-font-serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --mcr-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --mcr-font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Radii & Transitions */
+  --mcr-radius-xs: 5px;
+  --mcr-radius-sm: 7px;
+  --mcr-radius-md: 10px;
+  --mcr-radius-lg: 12px;
+  --mcr-transition: 130ms ease;
+
+  /* Light Palette — Warm Archival Ivory & Burgundy/Crimson */
+  --mcr-bg-light: #faf8f5;
+  --mcr-surface-light: #ffffff;
+  --mcr-surface-subtle-light: #f4f1ec;
+  --mcr-surface-muted-light: #ebe6de;
+  --mcr-border-light: #e4dfd6;
+  --mcr-border-strong-light: #cfc7ba;
+
+  --mcr-text-light: #18181b;
+  --mcr-text-secondary-light: #57534e;
+  --mcr-text-tertiary-light: #78716c;
+
+  /* Primary Brand: Deep Scholarly Burgundy / Crimson */
+  --mcr-brand-light: #9f1239;
+  --mcr-brand-hover-light: #881337;
+  --mcr-brand-contrast-light: #ffffff;
+  --mcr-brand-subtle-light: #fff1f2;
+  --mcr-brand-border-light: #fecdd3;
+
+  /* Semantic States — Reserved strictly for status communication */
+  --mcr-ok-bg-light: #ecfdf5;
+  --mcr-ok-text-light: #065f46;
+  --mcr-ok-border-light: #a7f3d0;
+  --mcr-ok-accent-light: #059669;
+
+  --mcr-warn-bg-light: #fffbeb;
+  --mcr-warn-text-light: #92400e;
+  --mcr-warn-border-light: #fde68a;
+  --mcr-warn-accent-light: #d97706;
+
+  --mcr-danger-bg-light: #fef2f2;
+  --mcr-danger-text-light: #991b1b;
+  --mcr-danger-border-light: #fecaca;
+  --mcr-danger-accent-light: #dc2626;
+
+  /* Neutral / Metadata Pill (subtle warm stone + muted violet-slate accent) */
+  --mcr-neutral-bg-light: #f4f1ec;
+  --mcr-neutral-text-light: #44403c;
+  --mcr-neutral-border-light: #ded8ce;
+  --mcr-violet-accent-light: #6d28d9;
+
+  --mcr-shadow-sm-light: 0 1px 2px rgba(24, 24, 27, 0.04);
+  --mcr-shadow-card-light: 0 1px 3px rgba(24, 24, 27, 0.05), 0 1px 2px rgba(24, 24, 27, 0.03);
+
+  /* Dark Palette — True Restrained Obsidian Charcoal (Zero Navy Blue) */
+  --mcr-bg-dark: #0a0a0c;
+  --mcr-surface-dark: #121215;
+  --mcr-surface-subtle-dark: #18181c;
+  --mcr-surface-muted-dark: #202026;
+  --mcr-border-dark: #27272e;
+  --mcr-border-strong-dark: #383842;
+
+  --mcr-text-dark: #f4f4f5;
+  --mcr-text-secondary-dark: #a1a1aa;
+  --mcr-text-tertiary-dark: #71717a;
+
+  --mcr-brand-dark: #e11d48;
+  --mcr-brand-hover-dark: #be123c;
+  --mcr-brand-contrast-dark: #ffffff;
+  --mcr-brand-subtle-dark: rgba(225, 29, 72, 0.14);
+  --mcr-brand-border-dark: rgba(244, 63, 94, 0.35);
+
+  --mcr-ok-bg-dark: rgba(16, 185, 129, 0.12);
+  --mcr-ok-text-dark: #6ee7b7;
+  --mcr-ok-border-dark: rgba(16, 185, 129, 0.3);
+  --mcr-ok-accent-dark: #10b981;
+
+  --mcr-warn-bg-dark: rgba(245, 158, 11, 0.12);
+  --mcr-warn-text-dark: #fcd34d;
+  --mcr-warn-border-dark: rgba(245, 158, 11, 0.32);
+  --mcr-warn-accent-dark: #f59e0b;
+
+  --mcr-danger-bg-dark: rgba(239, 68, 68, 0.13);
+  --mcr-danger-text-dark: #fca5a5;
+  --mcr-danger-border-dark: rgba(239, 68, 68, 0.34);
+  --mcr-danger-accent-dark: #ef4444;
+
+  --mcr-neutral-bg-dark: #1a1a20;
+  --mcr-neutral-text-dark: #d4d4d8;
+  --mcr-neutral-border-dark: #2e2e37;
+  --mcr-violet-accent-dark: #a78bfa;
+
+  --mcr-shadow-sm-dark: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --mcr-shadow-card-dark: 0 1px 3px rgba(0, 0, 0, 0.5);
+
+  /* Active Token Assignments (Default Light) */
+  --mcr-bg: var(--mcr-bg-light);
+  --mcr-surface: var(--mcr-surface-light);
+  --mcr-surface-subtle: var(--mcr-surface-subtle-light);
+  --mcr-surface-muted: var(--mcr-surface-muted-light);
+  --mcr-border: var(--mcr-border-light);
+  --mcr-border-strong: var(--mcr-border-strong-light);
+  --mcr-text: var(--mcr-text-light);
+  --mcr-text-secondary: var(--mcr-text-secondary-light);
+  --mcr-text-tertiary: var(--mcr-text-tertiary-light);
+  --mcr-brand: var(--mcr-brand-light);
+  --mcr-brand-hover: var(--mcr-brand-hover-light);
+  --mcr-brand-contrast: var(--mcr-brand-contrast-light);
+  --mcr-brand-subtle: var(--mcr-brand-subtle-light);
+  --mcr-brand-border: var(--mcr-brand-border-light);
+  --mcr-ok-bg: var(--mcr-ok-bg-light);
+  --mcr-ok-text: var(--mcr-ok-text-light);
+  --mcr-ok-border: var(--mcr-ok-border-light);
+  --mcr-ok-accent: var(--mcr-ok-accent-light);
+  --mcr-warn-bg: var(--mcr-warn-bg-light);
+  --mcr-warn-text: var(--mcr-warn-text-light);
+  --mcr-warn-border: var(--mcr-warn-border-light);
+  --mcr-warn-accent: var(--mcr-warn-accent-light);
+  --mcr-danger-bg: var(--mcr-danger-bg-light);
+  --mcr-danger-text: var(--mcr-danger-text-light);
+  --mcr-danger-border: var(--mcr-danger-border-light);
+  --mcr-danger-accent: var(--mcr-danger-accent-light);
+  --mcr-neutral-bg: var(--mcr-neutral-bg-light);
+  --mcr-neutral-text: var(--mcr-neutral-text-light);
+  --mcr-neutral-border: var(--mcr-neutral-border-light);
+  --mcr-violet-accent: var(--mcr-violet-accent-light);
+  --mcr-shadow-sm: var(--mcr-shadow-sm-light);
+  --mcr-shadow-card: var(--mcr-shadow-card-light);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --mcr-bg: var(--mcr-bg-dark);
+    --mcr-surface: var(--mcr-surface-dark);
+    --mcr-surface-subtle: var(--mcr-surface-subtle-dark);
+    --mcr-surface-muted: var(--mcr-surface-muted-dark);
+    --mcr-border: var(--mcr-border-dark);
+    --mcr-border-strong: var(--mcr-border-strong-dark);
+    --mcr-text: var(--mcr-text-dark);
+    --mcr-text-secondary: var(--mcr-text-secondary-dark);
+    --mcr-text-tertiary: var(--mcr-text-tertiary-dark);
+    --mcr-brand: var(--mcr-brand-dark);
+    --mcr-brand-hover: var(--mcr-brand-hover-dark);
+    --mcr-brand-contrast: var(--mcr-brand-contrast-dark);
+    --mcr-brand-subtle: var(--mcr-brand-subtle-dark);
+    --mcr-brand-border: var(--mcr-brand-border-dark);
+    --mcr-ok-bg: var(--mcr-ok-bg-dark);
+    --mcr-ok-text: var(--mcr-ok-text-dark);
+    --mcr-ok-border: var(--mcr-ok-border-dark);
+    --mcr-ok-accent: var(--mcr-ok-accent-dark);
+    --mcr-warn-bg: var(--mcr-warn-bg-dark);
+    --mcr-warn-text: var(--mcr-warn-text-dark);
+    --mcr-warn-border: var(--mcr-warn-border-dark);
+    --mcr-warn-accent: var(--mcr-warn-accent-dark);
+    --mcr-danger-bg: var(--mcr-danger-bg-dark);
+    --mcr-danger-text: var(--mcr-danger-text-dark);
+    --mcr-danger-border: var(--mcr-danger-border-dark);
+    --mcr-danger-accent: var(--mcr-danger-accent-dark);
+    --mcr-neutral-bg: var(--mcr-neutral-bg-dark);
+    --mcr-neutral-text: var(--mcr-neutral-text-dark);
+    --mcr-neutral-border: var(--mcr-neutral-border-dark);
+    --mcr-violet-accent: var(--mcr-violet-accent-dark);
+    --mcr-shadow-sm: var(--mcr-shadow-sm-dark);
+    --mcr-shadow-card: var(--mcr-shadow-card-dark);
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --mcr-bg: var(--mcr-bg-dark);
+  --mcr-surface: var(--mcr-surface-dark);
+  --mcr-surface-subtle: var(--mcr-surface-subtle-dark);
+  --mcr-surface-muted: var(--mcr-surface-muted-dark);
+  --mcr-border: var(--mcr-border-dark);
+  --mcr-border-strong: var(--mcr-border-strong-dark);
+  --mcr-text: var(--mcr-text-dark);
+  --mcr-text-secondary: var(--mcr-text-secondary-dark);
+  --mcr-text-tertiary: var(--mcr-text-tertiary-dark);
+  --mcr-brand: var(--mcr-brand-dark);
+  --mcr-brand-hover: var(--mcr-brand-hover-dark);
+  --mcr-brand-contrast: var(--mcr-brand-contrast-dark);
+  --mcr-brand-subtle: var(--mcr-brand-subtle-dark);
+  --mcr-brand-border: var(--mcr-brand-border-dark);
+  --mcr-ok-bg: var(--mcr-ok-bg-dark);
+  --mcr-ok-text: var(--mcr-ok-text-dark);
+  --mcr-ok-border: var(--mcr-ok-border-dark);
+  --mcr-ok-accent: var(--mcr-ok-accent-dark);
+  --mcr-warn-bg: var(--mcr-warn-bg-dark);
+  --mcr-warn-text: var(--mcr-warn-text-dark);
+  --mcr-warn-border: var(--mcr-warn-border-dark);
+  --mcr-warn-accent: var(--mcr-warn-accent-dark);
+  --mcr-danger-bg: var(--mcr-danger-bg-dark);
+  --mcr-danger-text: var(--mcr-danger-text-dark);
+  --mcr-danger-border: var(--mcr-danger-border-dark);
+  --mcr-danger-accent: var(--mcr-danger-accent-dark);
+  --mcr-neutral-bg: var(--mcr-neutral-bg-dark);
+  --mcr-neutral-text: var(--mcr-neutral-text-dark);
+  --mcr-neutral-border: var(--mcr-neutral-border-dark);
+  --mcr-violet-accent: var(--mcr-violet-accent-dark);
+  --mcr-shadow-sm: var(--mcr-shadow-sm-dark);
+  --mcr-shadow-card: var(--mcr-shadow-card-dark);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--mcr-brand);
+  outline-offset: 2px;
+}
+
+/* Shared Icon Alignment */
+.mcr-ui-icon {
+  display: inline-block;
+  vertical-align: -0.16em;
+  flex-shrink: 0;
+}
+
+/* Shared Theme Selector */
+.mcr-ui-theme-switch {
+  display: inline-flex;
+  align-items: center;
+  background: var(--mcr-surface-subtle);
+  border: 1px solid var(--mcr-border);
+  border-radius: var(--mcr-radius-sm);
+  padding: 2px;
+  gap: 1px;
+}
+
+.mcr-ui-theme-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--mcr-text-secondary);
+  border-radius: var(--mcr-radius-xs);
+  padding: 0.2rem 0.48rem;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  transition: background var(--mcr-transition), color var(--mcr-transition);
+}
+
+.mcr-ui-theme-btn:hover {
+  color: var(--mcr-text);
+}
+
+.mcr-ui-theme-btn[aria-pressed="true"] {
+  background: var(--mcr-surface);
+  color: var(--mcr-text);
+  box-shadow: var(--mcr-shadow-sm);
+}
+
+/* Shared Collapsible Disclosure / Help Box */
+.mcr-ui-disclosure {
+  border: 1px solid var(--mcr-border);
+  border-radius: var(--mcr-radius-sm);
+  background: var(--mcr-surface-subtle);
+  overflow: hidden;
+}
+
+.mcr-ui-disclosure > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--mcr-text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  user-select: none;
+}
+
+.mcr-ui-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mcr-ui-disclosure > summary:hover {
+  background: var(--mcr-surface-muted);
+}
+
+.mcr-ui-disclosure[open] > summary {
+  border-bottom: 1px solid var(--mcr-border);
+}
+
+.mcr-ui-disclosure-chevron {
+  transition: transform var(--mcr-transition);
+  color: var(--mcr-text-secondary);
+}
+
+.mcr-ui-disclosure[open] > summary .mcr-ui-disclosure-chevron {
+  transform: rotate(180deg);
+}
+
+.mcr-ui-disclosure-body {
+  padding: 0.65rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  font-size: 0.78rem;
+  color: var(--mcr-text-secondary);
+  background: var(--mcr-surface);
+}
+
+.mcr-ui-steps {
+  margin: 0;
+  padding-inline-start: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  line-height: 1.48;
+}
+
+.mcr-ui-code {
+  font-family: var(--mcr-font-mono);
+  font-size: 0.74rem;
+  background: var(--mcr-surface-subtle);
+  border: 1px solid var(--mcr-border);
+  border-radius: 4px;
+  padding: 0.08rem 0.32rem;
+  word-break: break-all;
+  color: var(--mcr-text);
+}

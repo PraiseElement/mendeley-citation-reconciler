@@ -320,13 +320,38 @@ function safeSearchQuery(rawText: string): string {
   return rawText.trim().slice(0, 200);
 }
 
+async function waitForOfficeGlobal(): Promise<boolean> {
+  if (typeof Office !== 'undefined' && typeof Office.onReady === 'function') {
+    return true;
+  }
+  const win = globalThis as Record<string, unknown>;
+  if (win.__mcrOfficeLoadFailed) {
+    return false;
+  }
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  if (!ua || /jsdom/i.test(ua)) {
+    return false;
+  }
+  for (let i = 0; i < 20; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    if (typeof Office !== 'undefined' && typeof Office.onReady === 'function') {
+      return true;
+    }
+    if (win.__mcrOfficeLoadFailed) {
+      return false;
+    }
+  }
+  return false;
+}
+
 export class OfficeJsWordBridge implements WordHostAdapter {
   readonly hostMode = 'word' as const;
   readonly hostLabel = 'Microsoft Word (Live Office.js)';
   private lastDocumentName = 'Active Word Document.docx';
 
   async detectWordHost(): Promise<boolean> {
-    if (typeof Office === 'undefined' || typeof Office.onReady !== 'function') {
+    const hasOffice = await waitForOfficeGlobal();
+    if (!hasOffice) {
       return false;
     }
     try {

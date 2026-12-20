@@ -16,6 +16,8 @@
   <SupportUrl DefaultValue="https://localhost:3001/index.html"/>
   <AppDomains>
     <AppDomain>https://api.mendeley.com</AppDomain>
+    <AppDomain>https://id.elsevier.com</AppDomain>
+    <AppDomain>https://www.mendeley.com</AppDomain>
   </AppDomains>
   <Hosts>
     <Host Name="Document"/>

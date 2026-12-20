@@ -11,6 +11,13 @@ import {
   type OccurrenceReconciliationResult,
   type SwitchStyleResult,
 } from '@mcr/core';
+import {
+  BrandMarkIcon,
+  CheckIcon,
+  FileWordIcon,
+  ShieldCheckIcon,
+  ThemeSelector,
+} from '@mcr/ui';
 import { ManuscriptDropzone } from './components/ManuscriptDropzone.js';
 import {
   WebExportAndStylePanel,
@@ -350,62 +357,29 @@ export function WebApp({
         <div className="webapp-header-inner">
           <div className="webapp-header-row">
             <div className="webapp-brand-lockup">
-              <span className="webapp-brand-mark" aria-hidden="true">
-                <svg width="24" height="24" viewBox="0 0 28 28" fill="none">
-                  <circle
-                    cx="14"
-                    cy="14"
-                    r="11"
-                    stroke="#e6b05c"
-                    strokeWidth="1.2"
-                    strokeDasharray="2.5 2.5"
-                    opacity="0.85"
-                  />
-                  <path
-                    d="M6.5 8.5a2 2 0 0 1 2-2h3.5a2.5 2.5 0 0 1 2.5 2.5v11.5a2 2 0 0 0-2-2H8.5a2 2 0 0 1-2-2v-8Z"
-                    fill="currentColor"
-                    opacity="0.95"
-                  />
-                  <path
-                    d="M21.5 8.5a2 2 0 0 0-2-2H16a2.5 2.5 0 0 0-2.5 2.5v11.5a2 2 0 0 1 2-2h4a2 2 0 0 0 2-2v-8Z"
-                    fill="#fde68a"
-                    opacity="0.92"
-                  />
-                  <circle cx="14" cy="5" r="1.6" fill="#6ee7b7" />
-                </svg>
+              <span className="webapp-brand-mark">
+                <BrandMarkIcon size={18} />
               </span>
-              <div>
-                <p className="webapp-eyebrow">Scholarly Citation Instrument · CSL 1.0.2</p>
+              <div className="webapp-title-group">
                 <h1 id="webapp-main-title" tabIndex={-1} className="webapp-title">
                   Mendeley Citation Reconciler
                 </h1>
-                <p className="webapp-subtitle">
-                  Standalone Browser Edition · Client-side .docx reconciliation with zero Word
-                  installation or backend upload
-                </p>
+                <span className="webapp-edition-tag">Standalone Web Edition</span>
               </div>
             </div>
 
             <div className="webapp-chip-row">
               {session && (
                 <span className="webapp-badge webapp-badge-info">
-                  📄 {session.fileName}
+                  <FileWordIcon size={13} />
+                  <span>{session.fileName}</span>
                 </span>
               )}
-              <span className="webapp-badge webapp-badge-ok">● 100% Local Processing</span>
-              <div className="webapp-theme-group" role="group" aria-label="Color theme">
-                {(['system', 'light', 'dark'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    className="webapp-theme-btn"
-                    aria-pressed={theme === mode}
-                    onClick={() => setTheme(mode)}
-                  >
-                    {mode === 'system' ? 'Auto' : mode === 'light' ? 'Light' : 'Dark'}
-                  </button>
-                ))}
-              </div>
+              <span className="webapp-badge webapp-badge-ok">
+                <ShieldCheckIcon size={13} />
+                <span>Local Browser Processing</span>
+              </span>
+              <ThemeSelector value={theme} onChange={setTheme} ariaLabel="Color theme" />
             </div>
           </div>
         </div>
@@ -417,52 +391,56 @@ export function WebApp({
             <button
               type="button"
               className="webapp-tab"
+              data-complete={Boolean(session)}
               aria-current={tab === 'upload' ? 'page' : undefined}
               onClick={() => setTab('upload')}
             >
-              <span>1. Upload Manuscript</span>
+              <span>1. Manuscript</span>
               {session && (
                 <span className="webapp-tab-check" aria-hidden="true">
-                  ✓
+                  <CheckIcon size={11} />
                 </span>
               )}
             </button>
             <button
               type="button"
               className="webapp-tab"
+              data-complete={references.length > 0}
               aria-current={tab === 'library' ? 'page' : undefined}
               onClick={() => setTab('library')}
             >
               <span>2. Library ({references.length})</span>
               {references.length > 0 && (
                 <span className="webapp-tab-check" aria-hidden="true">
-                  ✓
+                  <CheckIcon size={11} />
                 </span>
               )}
             </button>
             <button
               type="button"
               className="webapp-tab"
+              data-complete={conversionPayload.approved.length > 0}
               aria-current={tab === 'review' ? 'page' : undefined}
               onClick={() => setTab('review')}
             >
               <span>3. Review ({results.length})</span>
               {conversionPayload.approved.length > 0 && (
                 <span className="webapp-tab-check" aria-hidden="true">
-                  ✓
+                  <CheckIcon size={11} />
                 </span>
               )}
             </button>
             <button
               type="button"
               className="webapp-tab"
+              data-complete={Boolean(lastConvertResult)}
               aria-current={tab === 'export' ? 'page' : undefined}
               onClick={() => setTab('export')}
             >
               <span>4. Convert &amp; Export</span>
               {lastConvertResult && (
                 <span className="webapp-tab-check" aria-hidden="true">
-                  ✓
+                  <CheckIcon size={11} />
                 </span>
               )}
             </button>

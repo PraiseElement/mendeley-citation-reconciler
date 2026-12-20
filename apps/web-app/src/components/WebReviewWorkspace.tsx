@@ -9,6 +9,17 @@ import {
   type OccurrenceReconciliationResult,
   type ReconciliationStatus,
 } from '@mcr/core';
+import {
+  AlertTriangleIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ExternalLinkIcon,
+  RepeatIcon,
+  SearchIcon,
+  StatusDotIcon,
+  XCircleIcon,
+} from '@mcr/ui';
 import type { WebManuscriptSession } from '../state/manuscriptSession.js';
 import {
   isWebOccurrenceResolved,
@@ -37,23 +48,38 @@ export interface WebReviewWorkspaceProps {
 }
 
 const REASON_LABELS: Record<AmbiguityReason, string> = {
-  'doi-conflict': '⚠ DOI conflict',
-  'year-mismatch': '⚠ Year mismatch',
-  'margin-below-15': '⚠ Lead < 15 pts',
-  'multiple-collection-candidates-same-author-year': '⚠ Duplicate author-year in collection',
-  'manuscript-bibliography-collision': '⚠ Manuscript bibliography collision',
-  'below-auto-approve-threshold': '⚠ Below threshold',
-  'no-viable-candidate': '✕ No viable match',
+  'doi-conflict': 'DOI conflict',
+  'year-mismatch': 'Year mismatch',
+  'margin-below-15': 'Margin < 15 pts',
+  'multiple-collection-candidates-same-author-year': 'Duplicate author-year in library',
+  'manuscript-bibliography-collision': 'Manuscript bibliography collision',
+  'below-auto-approve-threshold': 'Below auto-approval threshold',
+  'no-viable-candidate': 'No viable match',
 };
 
-function badgeForStatus(status: ReconciliationStatus): { cls: string; label: string } {
+function renderStatusBadge(status: ReconciliationStatus) {
   if (status === 'AUTO_APPROVED') {
-    return { cls: 'webapp-badge webapp-badge-ok', label: '✓ Auto-approved' };
+    return (
+      <span className="webapp-badge webapp-badge-ok">
+        <CheckCircleIcon size={12} />
+        <span>Auto-approved</span>
+      </span>
+    );
   }
   if (status === 'AMBIGUOUS') {
-    return { cls: 'webapp-badge webapp-badge-warn', label: '⚠ Ambiguous' };
+    return (
+      <span className="webapp-badge webapp-badge-warn">
+        <AlertTriangleIcon size={12} />
+        <span>Ambiguous</span>
+      </span>
+    );
   }
-  return { cls: 'webapp-badge webapp-badge-danger', label: '✕ Unmatched' };
+  return (
+    <span className="webapp-badge webapp-badge-danger">
+      <XCircleIcon size={12} />
+      <span>Unmatched</span>
+    </span>
+  );
 }
 
 function refOptionLabel(ref: CanonicalReference): string {
@@ -152,7 +178,7 @@ export function WebReviewWorkspace({
       <section className="webapp-card">
         <h2 className="webapp-section-title">No Manuscript Loaded</h2>
         <p className="webapp-muted">
-          Upload a .docx manuscript or click Load Demo Manuscript &amp; Library in Step 1 first.
+          Select a .docx manuscript or load the demonstration manuscript in Step 1 first.
         </p>
       </section>
     );
@@ -164,15 +190,30 @@ export function WebReviewWorkspace({
   const pctSkipped = Math.max(0, 100 - pctApproved - pctPendingAmb);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <section className="webapp-card" aria-labelledby={`${uid}-settings-title`}>
         <div className="webapp-header-row">
-          <h2 id={`${uid}-settings-title`} className="webapp-section-title">
-            Output Settings &amp; Match Summary
-          </h2>
-          <span className="webapp-badge webapp-badge-info">
-            {counts.approvedForExport}/{counts.total} Ready ({counts.total > 0 ? pctApproved : 0}%)
-          </span>
+          <div>
+            <h2 id={`${uid}-settings-title`} className="webapp-section-title">
+              Match Summary &amp; Output Configuration
+            </h2>
+            <p className="webapp-muted">
+              Review ambiguous or unmatched citations below before converting your manuscript.
+            </p>
+          </div>
+          <div className="webapp-btn-row">
+            <span className="webapp-badge webapp-badge-info">
+              {counts.approvedForExport} of {counts.total} Ready ({counts.total > 0 ? pctApproved : 0}%)
+            </span>
+            <button
+              type="button"
+              className="webapp-btn webapp-btn-primary"
+              disabled={counts.approvedForExport === 0}
+              onClick={onGoToExport}
+            >
+              Proceed to Convert &amp; Export ({counts.approvedForExport} Approved)
+            </button>
+          </div>
         </div>
 
         <div className="webapp-metrics">
@@ -182,19 +223,31 @@ export function WebReviewWorkspace({
           </div>
           <div className="webapp-metric">
             <span className="webapp-metric-value">{counts.autoApproved}</span>
-            <span className="webapp-metric-label">✓ Auto-approved</span>
+            <span className="webapp-metric-label">
+              <CheckCircleIcon size={12} style={{ color: 'var(--mcr-ok-accent)' }} />
+              <span>Auto-approved</span>
+            </span>
           </div>
           <div className="webapp-metric">
             <span className="webapp-metric-value">{counts.ambiguous}</span>
-            <span className="webapp-metric-label">⚠ Ambiguous</span>
+            <span className="webapp-metric-label">
+              <AlertTriangleIcon size={12} style={{ color: 'var(--mcr-warn-accent)' }} />
+              <span>Ambiguous</span>
+            </span>
           </div>
           <div className="webapp-metric">
             <span className="webapp-metric-value">{counts.unmatched}</span>
-            <span className="webapp-metric-label">✕ Unmatched</span>
+            <span className="webapp-metric-label">
+              <XCircleIcon size={12} style={{ color: 'var(--mcr-danger-accent)' }} />
+              <span>Unmatched</span>
+            </span>
           </div>
           <div className="webapp-metric">
             <span className="webapp-metric-value">{counts.approvedForExport}</span>
-            <span className="webapp-metric-label">✓ Ready to convert</span>
+            <span className="webapp-metric-label">
+              <CheckIcon size={12} style={{ color: 'var(--mcr-ok-accent)' }} />
+              <span>Approved to convert</span>
+            </span>
           </div>
         </div>
 
@@ -215,8 +268,8 @@ export function WebReviewWorkspace({
             <div className="webapp-header-row">
               <span className="webapp-muted">
                 {unresolvedAmbiguous.length === 0
-                  ? 'All reviewable citations have an explicit decision.'
-                  : `${unresolvedAmbiguous.length} citation(s) still awaiting human review.`}
+                  ? 'All detected citations have an explicit decision.'
+                  : `${unresolvedAmbiguous.length} citation(s) require manual review.`}
               </span>
               <div className="webapp-btn-row">
                 {unresolvedAmbiguous.length > 0 && (
@@ -225,7 +278,7 @@ export function WebReviewWorkspace({
                     className="webapp-btn webapp-btn-sm"
                     onClick={handleJumpToNextAmbiguous}
                   >
-                    Jump to Next Needs Review ({unresolvedAmbiguous.length})
+                    Next Needs Review ({unresolvedAmbiguous.length})
                   </button>
                 )}
                 {onBulkSetAction && (
@@ -242,7 +295,7 @@ export function WebReviewWorkspace({
                       className="webapp-btn webapp-btn-sm"
                       onClick={() => onBulkSetAction('reset-auto-only')}
                     >
-                      Reset to Strict Auto-Approved Only
+                      Reset to Auto-Approved Only
                     </button>
                   </>
                 )}
@@ -251,47 +304,20 @@ export function WebReviewWorkspace({
           </div>
         )}
 
-        <fieldset className="webapp-fieldset">
-          <legend>Citation Adapter Mode</legend>
-          <label className="webapp-radio-label">
-            <input
-              type="radio"
-              name={`${uid}-mode`}
-              checked={adapterMode === 'auto'}
-              onChange={() => onAdapterModeChange('auto')}
-            />
-            <span>
-              <strong>Auto (Recommended)</strong> — Native Mendeley Cite v3 when every approved item
-              has a Mendeley UUID, else honest Mode 2 fallback.
-            </span>
-          </label>
-          <label className="webapp-radio-label">
-            <input
-              type="radio"
-              name={`${uid}-mode`}
-              checked={adapterMode === 'mendeley-cite'}
-              onChange={() => onAdapterModeChange('mendeley-cite')}
-            />
-            <span>
-              <strong>Mode 1: Mendeley Cite v3</strong> — Native Content Controls + webextension
-              metadata.
-            </span>
-          </label>
-          <label className="webapp-radio-label">
-            <input
-              type="radio"
-              name={`${uid}-mode`}
-              checked={adapterMode === 'csl-standalone'}
-              onChange={() => onAdapterModeChange('csl-standalone')}
-            />
-            <span>
-              <strong>Mode 2: MCR-managed (Standalone CSL)</strong> — Offline `citeproc-js` style
-              switching without spoofed Mendeley IDs.
-            </span>
-          </label>
-        </fieldset>
-
-        <div className="webapp-grid-two">
+        <div className="webapp-grid-three">
+          <div className="webapp-field">
+            <label htmlFor={`${uid}-adapter-select`}>Citation Output Mode</label>
+            <select
+              id={`${uid}-adapter-select`}
+              className="webapp-select"
+              value={adapterMode}
+              onChange={(e) => onAdapterModeChange(e.target.value as CitationAdapterMode | 'auto')}
+            >
+              <option value="auto">Auto (Native Mendeley Cite v3 if UUIDs present)</option>
+              <option value="mendeley-cite">Mode 1: Native Mendeley Cite v3</option>
+              <option value="csl-standalone">Mode 2: MCR-managed (Standalone CSL)</option>
+            </select>
+          </div>
           <div className="webapp-field">
             <label htmlFor={`${uid}-style`}>Initial Citation Style</label>
             <select
@@ -324,17 +350,6 @@ export function WebReviewWorkspace({
             </select>
           </div>
         </div>
-
-        <div className="webapp-btn-row">
-          <button
-            type="button"
-            className="webapp-btn webapp-btn-primary"
-            disabled={counts.approvedForExport === 0}
-            onClick={onGoToExport}
-          >
-            Proceed to Convert &amp; Export ({counts.approvedForExport} Approved)
-          </button>
-        </div>
       </section>
 
       <div className="webapp-review-split">
@@ -347,9 +362,9 @@ export function WebReviewWorkspace({
               {(
                 [
                   ['ALL', `All (${counts.total})`],
-                  ['AMBIGUOUS', `⚠ Ambiguous (${counts.ambiguous})`],
-                  ['UNMATCHED', `✕ Unmatched (${counts.unmatched})`],
-                  ['AUTO_APPROVED', `✓ Auto (${counts.autoApproved})`],
+                  ['AMBIGUOUS', `Needs Review (${counts.ambiguous})`],
+                  ['UNMATCHED', `Unmatched (${counts.unmatched})`],
+                  ['AUTO_APPROVED', `Auto-approved (${counts.autoApproved})`],
                 ] as const
               ).map(([val, label]) => (
                 <button
@@ -368,43 +383,35 @@ export function WebReviewWorkspace({
           </div>
 
           <div role="search" aria-label="Filter citation occurrences">
-            <div className="webapp-grid-two">
-              <div className="webapp-field">
-                <label htmlFor={`${uid}-status`}>Status filter</label>
-                <select
-                  id={`${uid}-status`}
-                  className="webapp-select"
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value as 'ALL' | ReconciliationStatus)}
-                >
-                  <option value="ALL">All statuses</option>
-                  <option value="AMBIGUOUS">⚠ Ambiguous only</option>
-                  <option value="UNMATCHED">✕ Unmatched only</option>
-                  <option value="AUTO_APPROVED">✓ Auto-approved only</option>
-                </select>
-              </div>
-              <div className="webapp-field">
-                <label htmlFor={`${uid}-query`}>Search occurrences</label>
+            <div className="webapp-field">
+              <label htmlFor={`${uid}-query`} className="visually-hidden">
+                Search occurrences
+              </label>
+              <div className="webapp-search-wrap">
+                <SearchIcon size={15} className="webapp-search-icon" />
                 <input
                   id={`${uid}-query`}
-                  className="webapp-input"
+                  className="webapp-input webapp-input-search"
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search author surname, year, or sentence context…"
+                  placeholder="Filter citations by author surname, year, or sentence context…"
                 />
               </div>
             </div>
           </div>
 
           {references.length === 0 ? (
-            <p className="webapp-muted">Load a reference library in Step 2 to rank matches.</p>
+            <div className="webapp-empty-state">
+              Load a reference library in Step 2 to match and score detected citations.
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="webapp-empty-state">No citations match the current filter.</div>
           ) : (
             <ul className="webapp-list">
               {filtered.map((res) => {
                 const occ = res.occurrence;
                 const decision = decisions[occ.occurrenceId];
-                const badge = badgeForStatus(res.overallStatus);
                 const repeatCount = groupCounts.get(occ.dedupGroupKey) ?? 1;
                 const resolved = isWebOccurrenceResolved(res, decision);
                 const cardAccent = resolved
@@ -423,13 +430,20 @@ export function WebReviewWorkspace({
                       <div className="webapp-header-row">
                         <h3 className="webapp-card-title">{occ.rawText}</h3>
                         <div className="webapp-chip-row">
-                          <span className={badge.cls}>{badge.label}</span>
+                          {renderStatusBadge(res.overallStatus)}
                           <span
                             className={`webapp-badge ${
                               resolved ? 'webapp-badge-ok' : 'webapp-badge-info'
                             }`}
                           >
-                            {resolved ? '✓ Will Convert' : '— Skipped'}
+                            {resolved ? (
+                              <>
+                                <CheckIcon size={11} />
+                                <span>Approved</span>
+                              </>
+                            ) : (
+                              <span>Skipped</span>
+                            )}
                           </span>
                         </div>
                       </div>
@@ -444,12 +458,14 @@ export function WebReviewWorkspace({
                         </span>
                         {occ.items.some((i) => Boolean(i.enrichment)) && (
                           <span className="webapp-badge webapp-badge-ok">
-                            ★ Enriched from References
+                            <CheckIcon size={11} />
+                            <span>Enriched from References</span>
                           </span>
                         )}
                         {repeatCount > 1 && (
                           <span className="webapp-badge webapp-badge-warn">
-                            ↺ Appears {repeatCount}× in manuscript
+                            <RepeatIcon size={11} />
+                            <span>Appears {repeatCount}× in manuscript</span>
                           </span>
                         )}
                       </div>
@@ -467,7 +483,7 @@ export function WebReviewWorkspace({
                             className="webapp-item-box"
                           >
                             <div className="webapp-header-row">
-                              <strong>
+                              <strong style={{ fontSize: '0.84rem' }}>
                                 Item {itemRes.itemIndex + 1}:{' '}
                                 {itemRes.extractedItem.firstAuthorSurname} (
                                 {itemRes.extractedItem.year}
@@ -492,7 +508,7 @@ export function WebReviewWorkspace({
                                   ''
                                 )}
                                 {itemRes.marginOverSecond !== null
-                                  ? ` · Lead +${itemRes.marginOverSecond}`
+                                  ? ` · Margin +${itemRes.marginOverSecond}`
                                   : ''}
                               </span>
                             </div>
@@ -501,7 +517,8 @@ export function WebReviewWorkspace({
                               <div className="webapp-chip-row">
                                 {itemRes.reasons.map((reason) => (
                                   <span key={reason} className="webapp-badge webapp-badge-warn">
-                                    {REASON_LABELS[reason]}
+                                    <AlertTriangleIcon size={11} />
+                                    <span>{REASON_LABELS[reason]}</span>
                                   </span>
                                 ))}
                               </div>
@@ -511,7 +528,7 @@ export function WebReviewWorkspace({
                               <label
                                 htmlFor={`${uid}-pick-${occ.occurrenceId}-${itemRes.itemIndex}`}
                               >
-                                Select matching reference
+                                Matched reference
                               </label>
                               <select
                                 id={`${uid}-pick-${occ.occurrenceId}-${itemRes.itemIndex}`}
@@ -577,47 +594,51 @@ export function WebReviewWorkspace({
                                     target="_blank"
                                     rel="noopener noreferrer"
                                   >
-                                    ↗ Verify DOI
+                                    <span>Verify DOI</span>
+                                    <ExternalLinkIcon size={11} />
                                   </a>
                                 )}
                               </div>
                             )}
 
                             {breakdown.length > 0 && (
-                              <details>
-                                <summary className="webapp-muted" style={{ cursor: 'pointer' }}>
-                                  Feature score breakdown
+                              <details className="mcr-ui-disclosure">
+                                <summary>
+                                  <span>Matching evidence breakdown</span>
+                                  <ChevronDownIcon className="mcr-ui-disclosure-chevron" />
                                 </summary>
-                                <div
-                                  tabIndex={0}
-                                  role="region"
-                                  aria-labelledby={captionId}
-                                  className="webapp-table-wrapper"
-                                  style={{ marginTop: '0.4rem' }}
-                                >
-                                  <table className="webapp-table">
-                                    <caption id={captionId}>
-                                      Dynamic renormalized scoring breakdown
-                                    </caption>
-                                    <thead>
-                                      <tr>
-                                        <th scope="col">Feature</th>
-                                        <th scope="col">Renorm. Wt.</th>
-                                        <th scope="col">Similarity</th>
-                                        <th scope="col">Points</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {breakdown.map((f) => (
-                                        <tr key={f.feature}>
-                                          <th scope="row">{f.feature}</th>
-                                          <td>{Math.round(f.renormalizedWeight * 100)}%</td>
-                                          <td>{Math.round(f.rawSimilarity * 100)}%</td>
-                                          <td>{f.weightedPoints.toFixed(1)}</td>
+                                <div className="mcr-ui-disclosure-body" style={{ padding: 0 }}>
+                                  <div
+                                    tabIndex={0}
+                                    role="region"
+                                    aria-labelledby={captionId}
+                                    className="webapp-table-wrapper"
+                                    style={{ border: 0, borderRadius: 0 }}
+                                  >
+                                    <table className="webapp-table">
+                                      <caption id={captionId}>
+                                        Dynamic renormalized scoring breakdown
+                                      </caption>
+                                      <thead>
+                                        <tr>
+                                          <th scope="col">Feature</th>
+                                          <th scope="col">Weight</th>
+                                          <th scope="col">Similarity</th>
+                                          <th scope="col">Points</th>
                                         </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
+                                      </thead>
+                                      <tbody>
+                                        {breakdown.map((f) => (
+                                          <tr key={f.feature}>
+                                            <th scope="row">{f.feature}</th>
+                                            <td>{Math.round(f.renormalizedWeight * 100)}%</td>
+                                            <td>{Math.round(f.rawSimilarity * 100)}%</td>
+                                            <td>{f.weightedPoints.toFixed(1)}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
                                 </div>
                               </details>
                             )}
@@ -626,13 +647,6 @@ export function WebReviewWorkspace({
                       })}
 
                       <div className="webapp-btn-row">
-                        <button
-                          type="button"
-                          className="webapp-btn webapp-btn-sm"
-                          onClick={() => onFocusParagraph(occ.paragraphIndex)}
-                        >
-                          Preview in Manuscript
-                        </button>
                         <button
                           type="button"
                           className="webapp-btn webapp-btn-sm webapp-btn-primary"
@@ -666,6 +680,13 @@ export function WebReviewWorkspace({
                             Apply to all {repeatCount} identical
                           </button>
                         )}
+                        <button
+                          type="button"
+                          className="webapp-btn webapp-btn-sm"
+                          onClick={() => onFocusParagraph(occ.paragraphIndex)}
+                        >
+                          Preview in Manuscript
+                        </button>
                       </div>
                     </article>
                   </li>
@@ -680,11 +701,11 @@ export function WebReviewWorkspace({
           aria-labelledby={`${uid}-preview-title`}
         >
           <h2 id={`${uid}-preview-title`} className="webapp-section-title">
-            In-Browser Manuscript Context Preview
+            Manuscript Context Preview
           </h2>
           <p className="webapp-muted">
-            Click <strong>Preview in Manuscript</strong> on any citation card to inspect its full
-            paragraph. Dashed paragraphs mark your protected plain-text bibliography.
+            Select <strong>Preview in Manuscript</strong> on any citation to highlight its source
+            paragraph. Dashed borders indicate protected bibliography paragraphs.
           </p>
           <ol className="webapp-preview-list">
             {session.paragraphs.map((para) => {
@@ -705,7 +726,10 @@ export function WebReviewWorkspace({
                       <span className="webapp-badge webapp-badge-ok">Protected Bibliography</span>
                     )}
                     {isFocused && (
-                      <span className="webapp-badge webapp-badge-warn">● Selected Citation</span>
+                      <span className="webapp-badge webapp-badge-warn">
+                        <StatusDotIcon size={7} />
+                        <span>Selected Citation</span>
+                      </span>
                     )}
                   </div>
                   <p style={{ margin: 0 }}>{para.text || '(empty paragraph)'}</p>

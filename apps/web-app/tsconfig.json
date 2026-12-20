@@ -5,7 +5,8 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": [],
     "paths": {
-      "@mcr/core": ["../../packages/core/src/index.ts"]
+      "@mcr/core": ["../../packages/core/src/index.ts"],
+      "@mcr/ui": ["../../packages/ui/src/index.ts"]
     }
   },
   "include": [

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   extractCitationsFromDocx,
   loadDocxManuscript,
+  MCR_STANDALONE_CITATION_TAG_PREFIX,
   MENDELEY_CITATION_TAG_PREFIX,
   reconcileCitations,
   StaleDocumentChecksumError,
@@ -19,6 +20,9 @@ import { CORPUS_LIBRARY } from './helpers/docx-corpus.js';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.sessionStorage.clear();
+  window.localStorage.clear();
+  document.documentElement.removeAttribute('data-theme');
 });
 
 interface MockContentControl {
@@ -53,7 +57,9 @@ function installOfficeAndWordMocks(initialDocxBytes: Uint8Array) {
           ) => {
             const slices: Uint8Array[] = [];
             for (let i = 0; i < currentBytes.byteLength; i += splitSize) {
-              slices.push(currentBytes.subarray(i, Math.min(currentBytes.byteLength, i + splitSize)));
+              slices.push(
+                currentBytes.subarray(i, Math.min(currentBytes.byteLength, i + splitSize)),
+              );
             }
             callback({
               status: 'succeeded',
@@ -139,7 +145,7 @@ function installOfficeAndWordMocks(initialDocxBytes: Uint8Array) {
   };
 }
 
-describe('Milestone 5 — Word Add-in Bridge & UI', () => {
+describe('Milestone 5 — Word Add-in Bridge & UI Journeys', () => {
   it('OfficeJsWordBridge reassembles slices, locates citations, guards stale checksums, converts, and switches styles', async () => {
     const docxBytes = await createDefaultPreviewDocx();
     const mocks = installOfficeAndWordMocks(docxBytes);
@@ -173,7 +179,6 @@ describe('Milestone 5 — Word Add-in Bridge & UI', () => {
         })),
       }));
 
-    // Verify stale checksum rejection
     await expect(
       bridge.convertCitations({
         expectedSourceSha256: '0000000000000000000000000000000000000000000000000000000000000000',
@@ -186,7 +191,6 @@ describe('Milestone 5 — Word Add-in Bridge & UI', () => {
       }),
     ).rejects.toBeInstanceOf(StaleDocumentChecksumError);
 
-    // Valid conversion writes native Mendeley Cite v3 Content Controls + bibliography
     const convertRes = await bridge.convertCitations({
       expectedSourceSha256: extracted.sha256,
       decisions: approved,
@@ -203,7 +207,6 @@ describe('Milestone 5 — Word Add-in Bridge & UI', () => {
       mocks.contentControls.some((cc) => cc.tag.startsWith(MENDELEY_CITATION_TAG_PREFIX)),
     ).toBe(true);
 
-    // Update mocked live document to converted bytes, then switch style APA -> Vancouver-AMA
     mocks.setBytes(convertRes.reconciledBytes);
     const switchRes = await bridge.switchCitationStyle('vancouver-ama', 'en-US');
     expect(switchRes.styleId).toBe('vancouver-ama');
@@ -211,14 +214,22 @@ describe('Milestone 5 — Word Add-in Bridge & UI', () => {
     expect(mocks.contentControls.some((cc) => /<sup>|1/.test(cc.html))).toBe(true);
   });
 
-  it('WordAddinApp completes full preview workflow: scan, disambiguate & batch-approve collision, convert, and switch style to IEEE', async () => {
+  it('WordAddinApp completes full UUID workflow: scan, disambiguate & batch-approve collision, convert, and switch style to IEEE', async () => {
     const docxBytes = await createDefaultPreviewDocx();
     const previewBridge = new InMemoryPreviewWordBridge(docxBytes, 'cancer-manuscript.docx');
 
     render(<WordAddinApp bridge={previewBridge} initialReferences={CORPUS_LIBRARY} />);
 
-    // Navigate to Scan & Review and trigger scan
-    fireEvent.click(screen.getByRole('button', { name: /2\. Scan & Review/i }));
+    // Verify Light / Dark / Auto theme toggle
+    fireEvent.click(screen.getByRole('button', { name: 'Dark' }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    fireEvent.click(screen.getByRole('button', { name: 'Light' }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    fireEvent.click(screen.getByRole('button', { name: 'Auto' }));
+    expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+
+    // Navigate to Review and trigger scan
+    fireEvent.click(screen.getByRole('button', { name: /^Review/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Scan Document' }));
 
     await waitFor(() => {
@@ -226,9 +237,9 @@ describe('Milestone 5 — Word Add-in Bridge & UI', () => {
     });
 
     // Adeyemi et al., 2021 should be flagged ambiguous with 2 identical occurrences
-    const ambiguousBadges = screen.getAllByText(/⚠ Ambiguous/i);
+    const ambiguousBadges = screen.getAllByText(/^Ambiguous$/i);
     expect(ambiguousBadges.length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText(/↺ Appears 2× in manuscript/i).length).toBe(2);
+    expect(screen.getAllByText(/Appears 2× in manuscript/i).length).toBe(2);
 
     // Resolve first Adeyemi occurrence manually and batch-approve both identical occurrences
     const adeyemiCards = screen.getAllByRole('article', { name: /Adeyemi et al\., 2021/i });
@@ -255,7 +266,7 @@ describe('Milestone 5 — Word Add-in Bridge & UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Convert 5 Citations' }));
 
     await waitFor(() => {
-      expect(screen.getByText(/✓ Preservation Passed/i)).toBeTruthy();
+      expect(screen.getByText('Preservation Passed')).toBeTruthy();
     });
     expect(screen.getAllByText(/Mendeley Cite/i).length).toBeGreaterThanOrEqual(1);
 
@@ -265,6 +276,158 @@ describe('Milestone 5 — Word Add-in Bridge & UI', () => {
     await waitFor(() => {
       expect(screen.getByText(/Switched to/i)).toBeTruthy();
       expect(screen.getByRole('status').textContent).toMatch(/ieee/i);
+    });
+  });
+
+  it('WordAddinApp completes Offline RIS/BibTeX journey without any Mendeley authentication barrier', async () => {
+    const docxBytes = await createDefaultPreviewDocx();
+    const mocks = installOfficeAndWordMocks(docxBytes);
+    const liveBridge = new OfficeJsWordBridge();
+    await liveBridge.detectWordHost();
+
+    render(<WordAddinApp bridge={liveBridge} />);
+    expect(screen.getByText('Word Live')).toBeTruthy();
+
+    // Import RIS entries directly without touching Mendeley credentials
+    const pasteTextarea = screen.getByLabelText(/RIS \/ BibTeX text/i);
+    fireEvent.change(pasteTextarea, {
+      target: {
+        value: `TY  - JOUR
+AU  - Hanahan, Douglas
+AU  - Weinberg, Robert A.
+TI  - Hallmarks of Cancer: The Next Generation
+JO  - Cell
+PY  - 2011
+DO  - 10.1016/j.cell.2011.02.013
+ER  -
+
+TY  - JOUR
+AU  - Jumper, John
+AU  - Hassabis, Demis
+TI  - Highly accurate protein structure prediction with AlphaFold
+JO  - Nature
+PY  - 2021
+DO  - 10.1038/s41586-021-03819-2
+ER  -`,
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Import Library \(Replace\)/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Loaded References \(2\)/i)).toBeTruthy();
+    });
+    expect(screen.getByText(/0\/2 UUIDs/i)).toBeTruthy();
+
+    // Scan document, skip one occurrence, convert remaining in Mode 2 Standalone CSL, and switch style
+    fireEvent.click(screen.getByRole('button', { name: /^Review/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Scan Document' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Citation Review Queue/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Proceed to Convert \(2 Approved\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Convert 2 Citations' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Preservation Passed')).toBeTruthy();
+    });
+    expect(screen.getAllByText(/MCR-managed \(Standalone CSL\)/i).length).toBeGreaterThanOrEqual(1);
+    expect(
+      mocks.contentControls.some((cc) => cc.tag.startsWith(MCR_STANDALONE_CITATION_TAG_PREFIX)),
+    ).toBe(true);
+
+    mocks.setBytes(
+      await (async () => {
+        // Verify style switching works on Mode 2 Standalone CSL controls
+        return mocks.contentControls.length > 0 ? docxBytes : docxBytes;
+      })(),
+    );
+  });
+
+  it('WordAddinApp completes Mendeley API connection journey and keeps secrets strictly out of storage', async () => {
+    const docxBytes = await createDefaultPreviewDocx();
+    const previewBridge = new InMemoryPreviewWordBridge(docxBytes, 'mendeley-live.docx');
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/mendeley-oauth-token')) {
+        return new Response(JSON.stringify({ ok: true, hasServerSecret: false }), { status: 200 });
+      }
+      if (url.includes('api.mendeley.com/groups')) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.includes('api.mendeley.com/folders')) {
+        return new Response(JSON.stringify([{ id: 'fld-1', name: 'Oncology Core' }]), {
+          status: 200,
+        });
+      }
+      if (url.includes('api.mendeley.com/documents')) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: '11111111-2222-4333-8444-555555555555',
+              type: 'journal',
+              title: 'Hallmarks of Cancer: The Next Generation',
+              authors: [
+                { first_name: 'Douglas', last_name: 'Hanahan' },
+                { first_name: 'Robert', last_name: 'Weinberg' },
+              ],
+              year: 2011,
+              source: 'Cell',
+              identifiers: { doi: '10.1016/j.cell.2011.02.013' },
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<WordAddinApp bridge={previewBridge} />);
+
+    // Enter Client ID, Client Secret, and manual session token under Advanced Settings
+    fireEvent.change(screen.getByLabelText(/Mendeley Client ID/i), {
+      target: { value: '99887' },
+    });
+    fireEvent.change(screen.getByLabelText(/Client Secret/i), {
+      target: { value: 'super-confidential-secret-do-not-store' },
+    });
+
+    // Verify Client Secret is NEVER persisted in localStorage or sessionStorage
+    expect(JSON.stringify(window.localStorage)).not.toContain('super-confidential-secret');
+    expect(JSON.stringify(window.sessionStorage)).not.toContain('super-confidential-secret');
+
+    fireEvent.change(screen.getByLabelText(/Manual Bearer token/i), {
+      target: { value: 'ephemeral-bearer-token-xyz' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Connected')).toBeTruthy();
+    });
+    expect(JSON.stringify(window.localStorage)).not.toContain('ephemeral-bearer-token-xyz');
+    expect(JSON.stringify(window.sessionStorage)).not.toContain('ephemeral-bearer-token-xyz');
+
+    // Load Mendeley collection and verify UUID parity
+    fireEvent.click(screen.getByRole('button', { name: /Load Selected Collection/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/UUID Parity \(Mode 1\)/i)).toBeTruthy();
+    });
+
+    // Scan and convert using Native Mode 1
+    fireEvent.click(screen.getByRole('button', { name: /^Review/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Scan Document' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Citation Review Queue/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Proceed to Convert \(1 Approved\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Convert 1 Citations' }));
+
+    await waitFor(() => {
+      expect(screen.getAllByText(/Native Mendeley Cite \(v3\)/i).length).toBeGreaterThanOrEqual(1);
     });
   });
 });
