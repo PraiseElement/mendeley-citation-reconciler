@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MCR OAuth Callback</title>
+    <script
+      src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"
+      async
+      onerror="window.__mcrOfficeLoadFailed = true;"
+    ></script>
+  </head>
+  <body>
+    <main style="font-family: system-ui, sans-serif; padding: 1.5rem; max-width: 28rem; margin: 0 auto;">
+      <h1 style="font-size: 1.125rem; margin: 0 0 0.5rem;">Completing Mendeley Sign-In</h1>
+      <p id="oauth-status" role="status" aria-live="polite" style="font-size: 0.9rem; color: #334155;">
+        Sending authorization response back to the MCR task pane…
+      </p>
+    </main>
+    <script type="module" src="/src/oauth-callback.ts"></script>
+  </body>
+</html>

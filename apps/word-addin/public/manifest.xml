@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp
+  xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+  xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+  xsi:type="TaskPaneApp">
+  <Id>a8e1c4d7-3f52-49b8-9c14-7e2d5a8b0f61</Id>
+  <Version>2.0.0.0</Version>
+  <ProviderName>MCR Project</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="Mendeley Citation Reconciler"/>
+  <Description DefaultValue="Scan plain-text citations in Word manuscripts, reconcile against Mendeley Reference Manager or RIS/BibTeX, and insert genuine smart citations."/>
+  <IconUrl DefaultValue="https://mcr-word-addin.vercel.app/assets/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://mcr-word-addin.vercel.app/assets/icon-64.png"/>
+  <SupportUrl DefaultValue="https://mcr-word-addin.vercel.app/index.html"/>
+  <AppDomains>
+    <AppDomain>https://api.mendeley.com</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Document"/>
+  </Hosts>
+  <Requirements>
+    <Sets DefaultMinVersion="1.3">
+      <Set Name="WordApi" MinVersion="1.3"/>
+    </Sets>
+  </Requirements>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://mcr-word-addin.vercel.app/index.html"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Document">
+        <DesktopFormFactor>
+          <GetStarted>
+            <Title resid="GetStarted.Title"/>
+            <Description resid="GetStarted.Description"/>
+            <LearnMoreUrl resid="GetStarted.LearnMoreUrl"/>
+          </GetStarted>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabReferences">
+              <Group id="MCR.CitationsGroup">
+                <Label resid="Group.Label"/>
+                <Icon>
+                  <bt:Image size="16" resid="Icon.16"/>
+                  <bt:Image size="32" resid="Icon.32"/>
+                  <bt:Image size="80" resid="Icon.80"/>
+                </Icon>
+                <Control xsi:type="Button" id="MCR.OpenTaskPaneButton">
+                  <Label resid="Button.Label"/>
+                  <Supertip>
+                    <Title resid="Button.Title"/>
+                    <Description resid="Button.Description"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16"/>
+                    <bt:Image size="32" resid="Icon.32"/>
+                    <bt:Image size="80" resid="Icon.80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>MCR.Taskpane</TaskpaneId>
+                    <SourceLocation resid="Taskpane.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Icon.16" DefaultValue="https://mcr-word-addin.vercel.app/assets/icon-16.png"/>
+        <bt:Image id="Icon.32" DefaultValue="https://mcr-word-addin.vercel.app/assets/icon-32.png"/>
+        <bt:Image id="Icon.80" DefaultValue="https://mcr-word-addin.vercel.app/assets/icon-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Taskpane.Url" DefaultValue="https://mcr-word-addin.vercel.app/index.html"/>
+        <bt:Url id="GetStarted.LearnMoreUrl" DefaultValue="https://mcr-word-addin.vercel.app/index.html"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="Group.Label" DefaultValue="MCR v2.0"/>
+        <bt:String id="Button.Label" DefaultValue="Reconcile Citations"/>
+        <bt:String id="Button.Title" DefaultValue="Mendeley Citation Reconciler"/>
+        <bt:String id="GetStarted.Title" DefaultValue="Mendeley Citation Reconciler v2.0"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="Button.Description" DefaultValue="Open the MCR task pane to scan plain-text citations, review ambiguous matches, convert them to smart citations, and switch citation styles."/>
+        <bt:String id="GetStarted.Description" DefaultValue="Open the References tab and click Reconcile Citations to scan your manuscript locally with zero cloud upload."/>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

@@ -1,0 +1,205 @@
+import type JSZip from 'jszip';
+import type { RichTextSegment } from '../csl/index.js';
+import { getDirectChildren, type XmlDocument, type XmlElement } from '../docx/index.js';
+import {
+  decodeUtf8Base64,
+  encodeUtf8Base64,
+  type CanonicalReference,
+  type CslItemData,
+  type MendeleyCiteStyleDescriptor,
+} from '../schema/index.js';
+
+export const WORD_MAIN_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+export const MCR_STANDALONE_CITATION_TAG_PREFIX = 'MCR_CSL_CITATION_v2_';
+export const MCR_STANDALONE_BIBLIOGRAPHY_TAG = 'MCR_CSL_BIBLIOGRAPHY';
+
+export type CitationAdapterMode = 'mendeley-cite' | 'csl-standalone';
+
+export interface McrStandaloneCitationItem {
+  id: string;
+  itemData: CslItemData;
+  locator?: string;
+  label?: string;
+  prefix?: string;
+  suffix?: string;
+  'suppress-author'?: boolean;
+  composite?: boolean;
+}
+
+export interface McrStandaloneTagPayload {
+  citationID: string;
+  mode: 'parenthetical' | 'narrative' | 'suppress-author';
+  styleId: string;
+  citeprocText: string;
+  citationItems: McrStandaloneCitationItem[];
+}
+
+export function encodeMcrStandaloneCitationTag(payload: McrStandaloneTagPayload): string {
+  return `${MCR_STANDALONE_CITATION_TAG_PREFIX}${encodeUtf8Base64(JSON.stringify(payload))}`;
+}
+
+export function decodeMcrStandaloneCitationTag(tagValue: string): McrStandaloneTagPayload | null {
+  if (!tagValue.startsWith(MCR_STANDALONE_CITATION_TAG_PREFIX)) {
+    return null;
+  }
+  const encoded = tagValue.slice(MCR_STANDALONE_CITATION_TAG_PREFIX.length).trim();
+  if (!encoded) return null;
+  try {
+    const parsed: unknown = JSON.parse(decodeUtf8Base64(encoded));
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      typeof (parsed as McrStandaloneTagPayload).citationID !== 'string' ||
+      !Array.isArray((parsed as McrStandaloneTagPayload).citationItems)
+    ) {
+      return null;
+    }
+    return parsed as McrStandaloneTagPayload;
+  } catch {
+    return null;
+  }
+}
+
+export interface ResolvedCitationItem {
+  reference: CanonicalReference;
+  locator?: string;
+  locatorLabel?: string;
+  prefix?: string;
+  suffix?: string;
+  suppressAuthor?: boolean;
+  composite?: boolean;
+}
+
+export interface ResolvedCitationOccurrence {
+  citationId: string;
+  sdtId: number;
+  mode: 'parenthetical' | 'narrative' | 'suppress-author';
+  items: ResolvedCitationItem[];
+  rawCiteprocText: string;
+  displaySegments: RichTextSegment[];
+  styleId: string;
+}
+
+export interface AdapterEligibility {
+  ok: boolean;
+  missingUuidKeys: string[];
+}
+
+export interface AdapterFinalizeContext {
+  style: MendeleyCiteStyleDescriptor;
+  locale: string;
+  allCitationEntries: unknown[];
+  updatedTimestampMs: number;
+}
+
+export interface CreatedCitationSdt {
+  sdtElement: XmlElement;
+  metadataEntry: unknown;
+}
+
+export interface CitationAdapter {
+  readonly mode: CitationAdapterMode;
+  readonly managedLabel: string;
+  canWriteNatively(occurrences: ResolvedCitationOccurrence[]): AdapterEligibility;
+  createCitationSdt(
+    doc: XmlDocument,
+    occurrence: ResolvedCitationOccurrence,
+    templateRPr: XmlElement | null,
+  ): CreatedCitationSdt;
+  createBibliographySdt(
+    doc: XmlDocument,
+    entries: RichTextSegment[][],
+    sdtId: number,
+  ): XmlElement;
+  finalizePackage?(zip: JSZip, context: AdapterFinalizeContext): Promise<void>;
+}
+
+/**
+ * Create a Word OOXML element in the main `w:` namespace.
+ */
+export function createWordEl(doc: XmlDocument, localName: string): XmlElement {
+  return doc.createElementNS(WORD_MAIN_NS, `w:${localName}`);
+}
+
+/**
+ * Build `<w:r>` runs from RichTextSegments while cloning `<w:rPr>` formatting properties
+ * and preserving italics, bold, superscript, tabs, and boundary whitespace.
+ */
+export function buildFormattedRuns(
+  doc: XmlDocument,
+  segments: RichTextSegment[],
+  templateRPr: XmlElement | null,
+): XmlElement[] {
+  const runs: XmlElement[] = [];
+
+  for (const seg of segments) {
+    if (!seg.text) continue;
+    // Split on tabs so literal '\t' becomes `<w:tab/>`
+    const parts = seg.text.split(/(\t|\n)/);
+    for (const part of parts) {
+      if (!part) continue;
+      const rEl = createWordEl(doc, 'r');
+
+      const rPr = templateRPr
+        ? (templateRPr.cloneNode(true) as XmlElement)
+        : createWordEl(doc, 'rPr');
+
+      if (seg.italic && getDirectChildren(rPr, 'i').length === 0) {
+        rPr.appendChild(createWordEl(doc, 'i'));
+        rPr.appendChild(createWordEl(doc, 'iCs'));
+      }
+      if (seg.bold && getDirectChildren(rPr, 'b').length === 0) {
+        rPr.appendChild(createWordEl(doc, 'b'));
+        rPr.appendChild(createWordEl(doc, 'bCs'));
+      }
+      if (seg.superscript && getDirectChildren(rPr, 'vertAlign').length === 0) {
+        const va = createWordEl(doc, 'vertAlign');
+        va.setAttribute('w:val', 'superscript');
+        rPr.appendChild(va);
+      }
+
+      if (rPr.childNodes.length > 0) {
+        rEl.appendChild(rPr);
+      }
+
+      if (part === '\t') {
+        rEl.appendChild(createWordEl(doc, 'tab'));
+      } else if (part === '\n') {
+        rEl.appendChild(createWordEl(doc, 'br'));
+      } else {
+        const tEl = createWordEl(doc, 't');
+        tEl.textContent = part;
+        if (/^\s|\s$/.test(part)) {
+          tEl.setAttribute('xml:space', 'preserve');
+        }
+        rEl.appendChild(tEl);
+      }
+
+      runs.push(rEl);
+    }
+  }
+
+  return runs;
+}
+
+/**
+ * Build a hanging-indent bibliography `<w:p>` paragraph element from RichTextSegments.
+ */
+export function buildBibliographyParagraph(
+  doc: XmlDocument,
+  segments: RichTextSegment[],
+  hangingTwips = 480,
+): XmlElement {
+  const pEl = createWordEl(doc, 'p');
+  const pPr = createWordEl(doc, 'pPr');
+  const ind = createWordEl(doc, 'ind');
+  ind.setAttribute('w:hanging', String(hangingTwips));
+  ind.setAttribute('w:left', String(hangingTwips));
+  pPr.appendChild(ind);
+  pEl.appendChild(pPr);
+
+  for (const run of buildFormattedRuns(doc, segments, null)) {
+    pEl.appendChild(run);
+  }
+  return pEl;
+}

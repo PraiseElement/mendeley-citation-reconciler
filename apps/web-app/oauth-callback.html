@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>MCR Web App — OAuth Callback</title>
+  </head>
+  <body>
+    <main style="font-family: system-ui, sans-serif; padding: 1.5rem; max-width: 30rem; margin: 0 auto;">
+      <h1 style="font-size: 1.2rem; margin: 0 0 0.5rem;">Completing Mendeley Sign-In</h1>
+      <p id="web-oauth-status" role="status" aria-live="polite" style="font-size: 0.92rem;">
+        Returning authorization response to the MCR Web App…
+      </p>
+      <p id="web-oauth-code" style="font-family: ui-monospace, monospace; word-break: break-all;"></p>
+    </main>
+    <script type="module" src="/src/oauth-callback.ts"></script>
+  </body>
+</html>

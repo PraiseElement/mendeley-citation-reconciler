@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "office-js"],
+    "paths": {
+      "@mcr/core": ["./packages/core/src/index.ts"]
+    }
+  },
+  "include": [
+    "scripts/**/*.ts",
+    "tests/**/*.ts",
+    "tests/**/*.tsx",
+    "apps/*/api/**/*.ts",
+    "packages/core/src/csl/citeproc.d.ts"
+  ]
+}

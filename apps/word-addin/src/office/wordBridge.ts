@@ -1,0 +1,650 @@
+import JSZip from 'jszip';
+import {
+  applyReconciledCitationsToDocx,
+  decodeMcrStandaloneCitationTag,
+  decodeMendeleyCitationTag,
+  decodeXmlBytes,
+  getAttr,
+  getDirectChildren,
+  getLocalName,
+  MCR_STANDALONE_BIBLIOGRAPHY_TAG,
+  MCR_STANDALONE_CITATION_TAG_PREFIX,
+  MENDELEY_BIBLIOGRAPHY_TAG,
+  MENDELEY_CITATION_TAG_PREFIX,
+  parseCiteprocHtmlToSegments,
+  parseXmlDocument,
+  switchDocxCitationStyle,
+  type ApplyReconciledCitationsResult,
+  type ApprovedCitationDecision,
+  type BibliographyHandlingOption,
+  type CitationAdapterMode,
+  type ExtractedCitationOccurrence,
+  type RichTextSegment,
+  type SwitchStyleResult,
+  type XmlElement,
+  type XmlNode,
+} from '@mcr/core';
+
+export interface LocateResult {
+  found: boolean;
+  message: string;
+}
+
+export interface ConvertCitationsParams {
+  expectedSourceSha256: string;
+  decisions: ApprovedCitationDecision[];
+  skippedOccurrences: ExtractedCitationOccurrence[];
+  styleId: string;
+  locale: string;
+  adapterMode: CitationAdapterMode | 'auto';
+  bibliographyOption: BibliographyHandlingOption;
+}
+
+export interface WordHostAdapter {
+  readonly hostMode: 'word' | 'preview';
+  readonly hostLabel: string;
+  detectWordHost(): Promise<boolean>;
+  readActiveDocumentBytes(): Promise<Uint8Array>;
+  getDocumentName(): string;
+  loadPreviewDocument?(bytes: Uint8Array, fileName?: string): void;
+  locateCitationInWord(rawText: string, paragraphIndex: number): Promise<LocateResult>;
+  convertCitations(params: ConvertCitationsParams): Promise<ApplyReconciledCitationsResult>;
+  switchCitationStyle(targetStyleId: string, locale: string): Promise<SwitchStyleResult>;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function segmentsToHtml(segments: RichTextSegment[]): string {
+  return segments
+    .map((seg) => {
+      let html = escapeHtml(seg.text).replace(/\n/g, '<br/>').replace(/\t/g, '&#9;');
+      if (seg.italic) html = `<i>${html}</i>`;
+      if (seg.bold) html = `<b>${html}</b>`;
+      if (seg.superscript) html = `<sup>${html}</sup>`;
+      return html;
+    })
+    .join('');
+}
+
+function extractCitationIdFromTag(tagValue: string): string | null {
+  if (tagValue.startsWith(MENDELEY_CITATION_TAG_PREFIX)) {
+    return decodeMendeleyCitationTag(tagValue)?.citationID ?? null;
+  }
+  if (tagValue.startsWith(MCR_STANDALONE_CITATION_TAG_PREFIX)) {
+    return decodeMcrStandaloneCitationTag(tagValue)?.citationID ?? null;
+  }
+  return null;
+}
+
+interface ParsedSmartSdtSummary {
+  tag: string;
+  citationId: string | null;
+  kind: 'citation' | 'bibliography';
+  html: string;
+  plainText: string;
+  isStandalone: boolean;
+}
+
+function extractSdtRichHtml(sdtContent: XmlElement): { html: string; plainText: string } {
+  const segments: RichTextSegment[] = [];
+
+  function walkRuns(node: XmlNode): void {
+    if (node.nodeType !== 1) return;
+    const el = node as XmlElement;
+    const local = getLocalName(el);
+    if (local === 'r') {
+      const rPr = getDirectChildren(el, 'rPr')[0];
+      const italic = rPr ? getDirectChildren(rPr, 'i').length > 0 : false;
+      const bold = rPr ? getDirectChildren(rPr, 'b').length > 0 : false;
+      const vertAlign = rPr ? getDirectChildren(rPr, 'vertAlign')[0] : undefined;
+      const superscript = vertAlign ? getAttr(vertAlign, 'val') === 'superscript' : false;
+      for (let i = 0; i < el.childNodes.length; i += 1) {
+        const child = el.childNodes.item(i);
+        if (!child || child.nodeType !== 1) continue;
+        const cLocal = getLocalName(child);
+        if (cLocal === 't') {
+          segments.push({ text: child.textContent ?? '', italic, bold, superscript });
+        } else if (cLocal === 'tab') {
+          segments.push({ text: '\t' });
+        } else if (cLocal === 'br') {
+          segments.push({ text: '\n' });
+        }
+      }
+      return;
+    }
+    if (local === 'p') {
+      if (segments.length > 0) {
+        segments.push({ text: '\n' });
+      }
+    }
+    for (let i = 0; i < el.childNodes.length; i += 1) {
+      const child = el.childNodes.item(i);
+      if (child) walkRuns(child);
+    }
+  }
+
+  walkRuns(sdtContent);
+  const html = segmentsToHtml(segments);
+  const plainText = segments.map((s) => s.text).join('');
+  return { html, plainText };
+}
+
+async function extractSmartSdtsFromDocx(bytes: Uint8Array): Promise<{
+  citations: ParsedSmartSdtSummary[];
+  bibliography: ParsedSmartSdtSummary | null;
+}> {
+  const zip = await JSZip.loadAsync(bytes);
+  const docEntry = zip.file('word/document.xml');
+  if (!docEntry) {
+    return { citations: [], bibliography: null };
+  }
+  const { text } = decodeXmlBytes(await docEntry.async('uint8array'));
+  const doc = parseXmlDocument(text);
+
+  const citations: ParsedSmartSdtSummary[] = [];
+  let bibliography: ParsedSmartSdtSummary | null = null;
+
+  function walk(el: XmlElement): void {
+    if (getLocalName(el) === 'sdt') {
+      const sdtPr = getDirectChildren(el, 'sdtPr')[0];
+      const sdtContent = getDirectChildren(el, 'sdtContent')[0];
+      const tagEl = sdtPr ? getDirectChildren(sdtPr, 'tag')[0] : undefined;
+      const tagVal = tagEl ? (getAttr(tagEl, 'val') ?? '') : '';
+
+      if (
+        sdtContent &&
+        (tagVal.startsWith(MENDELEY_CITATION_TAG_PREFIX) ||
+          tagVal.startsWith(MCR_STANDALONE_CITATION_TAG_PREFIX))
+      ) {
+        const { html, plainText } = extractSdtRichHtml(sdtContent);
+        citations.push({
+          tag: tagVal,
+          citationId: extractCitationIdFromTag(tagVal),
+          kind: 'citation',
+          html,
+          plainText,
+          isStandalone: tagVal.startsWith(MCR_STANDALONE_CITATION_TAG_PREFIX),
+        });
+        return;
+      }
+
+      if (
+        sdtContent &&
+        (tagVal === MENDELEY_BIBLIOGRAPHY_TAG || tagVal === MCR_STANDALONE_BIBLIOGRAPHY_TAG)
+      ) {
+        const { html, plainText } = extractSdtRichHtml(sdtContent);
+        bibliography = {
+          tag: tagVal,
+          citationId: null,
+          kind: 'bibliography',
+          html,
+          plainText,
+          isStandalone: tagVal === MCR_STANDALONE_BIBLIOGRAPHY_TAG,
+        };
+        return;
+      }
+    }
+
+    for (let i = 0; i < el.childNodes.length; i += 1) {
+      const child = el.childNodes.item(i);
+      if (child && child.nodeType === 1) {
+        walk(child as XmlElement);
+      }
+    }
+  }
+
+  if (doc.documentElement) {
+    walk(doc.documentElement);
+  }
+  return { citations, bibliography };
+}
+
+function concatUint8Arrays(chunks: Uint8Array[]): Uint8Array {
+  const totalLength = chunks.reduce((sum, c) => sum + c.byteLength, 0);
+  const merged = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+function sliceDataToUint8Array(data: unknown): Uint8Array {
+  if (data instanceof Uint8Array) return data;
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (Array.isArray(data)) return Uint8Array.from(data as number[]);
+  if (typeof data === 'string') {
+    const binary = atob(data);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      out[i] = binary.charCodeAt(i);
+    }
+    return out;
+  }
+  throw new Error('Unsupported Office slice payload type returned by getFileAsync.');
+}
+
+function readCompressedDocxViaOfficeJs(): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    if (typeof Office === 'undefined' || !Office.context?.document?.getFileAsync) {
+      reject(new Error('Office.js document API is unavailable.'));
+      return;
+    }
+
+    Office.context.document.getFileAsync(
+      Office.FileType.Compressed,
+      { sliceSize: 65536 },
+      (fileResult) => {
+        if (fileResult.status !== Office.AsyncResultStatus.Succeeded) {
+          reject(new Error(fileResult.error?.message ?? 'Failed to read active Word document.'));
+          return;
+        }
+
+        const file = fileResult.value;
+        const sliceCount = file.sliceCount;
+        const chunks: Uint8Array[] = new Array(sliceCount);
+        let nextIndex = 0;
+        let closed = false;
+
+        const safeClose = (): void => {
+          if (closed) return;
+          closed = true;
+          try {
+            file.closeAsync(() => {
+              // Handle closed.
+            });
+          } catch {
+            // Ignore close errors.
+          }
+        };
+
+        const fetchNextSlice = (): void => {
+          if (nextIndex >= sliceCount) {
+            safeClose();
+            resolve(concatUint8Arrays(chunks));
+            return;
+          }
+
+          const currentIndex = nextIndex;
+          nextIndex += 1;
+          try {
+            file.getSliceAsync(currentIndex, (sliceResult) => {
+              if (sliceResult.status !== Office.AsyncResultStatus.Succeeded) {
+                safeClose();
+                reject(
+                  new Error(
+                    sliceResult.error?.message ??
+                      `Failed to read document slice ${currentIndex + 1} of ${sliceCount}.`,
+                  ),
+                );
+                return;
+              }
+              try {
+                chunks[currentIndex] = sliceDataToUint8Array(sliceResult.value.data);
+                fetchNextSlice();
+              } catch (err) {
+                safeClose();
+                reject(err);
+              }
+            });
+          } catch (err) {
+            safeClose();
+            reject(err);
+          }
+        };
+
+        fetchNextSlice();
+      },
+    );
+  });
+}
+
+function isOfficeWordAvailable(): boolean {
+  return (
+    typeof Office !== 'undefined' &&
+    typeof Word !== 'undefined' &&
+    typeof Word.run === 'function' &&
+    Boolean(Office.context?.document?.getFileAsync)
+  );
+}
+
+function safeSearchQuery(rawText: string): string {
+  return rawText.trim().slice(0, 200);
+}
+
+export class OfficeJsWordBridge implements WordHostAdapter {
+  readonly hostMode = 'word' as const;
+  readonly hostLabel = 'Microsoft Word (Live Office.js)';
+  private lastDocumentName = 'Active Word Document.docx';
+
+  async detectWordHost(): Promise<boolean> {
+    if (typeof Office === 'undefined' || typeof Office.onReady !== 'function') {
+      return false;
+    }
+    try {
+      const info = await Office.onReady();
+      if (info?.host === Office.HostType.Word && isOfficeWordAvailable()) {
+        const url = Office.context?.document?.url;
+        if (url) {
+          const parts = url.split(/[\\/]/);
+          this.lastDocumentName = parts[parts.length - 1] || this.lastDocumentName;
+        }
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  getDocumentName(): string {
+    return this.lastDocumentName;
+  }
+
+  async readActiveDocumentBytes(): Promise<Uint8Array> {
+    return readCompressedDocxViaOfficeJs();
+  }
+
+  async locateCitationInWord(rawText: string, paragraphIndex: number): Promise<LocateResult> {
+    const query = safeSearchQuery(rawText);
+    if (!query) {
+      return { found: false, message: 'No citation text available to locate.' };
+    }
+
+    return Word.run(async (context) => {
+      const paragraphs = context.document.body.paragraphs;
+      paragraphs.load('items');
+      await context.sync();
+
+      const targetParagraph = paragraphs.items[paragraphIndex];
+      if (targetParagraph) {
+        const hits = targetParagraph.search(query, { matchCase: false });
+        hits.load('items');
+        await context.sync();
+        if (hits.items[0]) {
+          hits.items[0].select();
+          await context.sync();
+          return {
+            found: true,
+            message: `Selected "${rawText}" in paragraph ${paragraphIndex + 1}.`,
+          };
+        }
+      }
+
+      const fallbackHits = context.document.body.search(query, { matchCase: false });
+      fallbackHits.load('items');
+      await context.sync();
+      if (fallbackHits.items[0]) {
+        fallbackHits.items[0].select();
+        await context.sync();
+        return {
+          found: true,
+          message: `Selected "${rawText}" in the document body.`,
+        };
+      }
+
+      return {
+        found: false,
+        message: `Could not locate "${rawText}" in Word. Try rescanning if the document changed.`,
+      };
+    });
+  }
+
+  async convertCitations(params: ConvertCitationsParams): Promise<ApplyReconciledCitationsResult> {
+    const currentBytes = await this.readActiveDocumentBytes();
+    const result = await applyReconciledCitationsToDocx({
+      originalBytes: currentBytes,
+      expectedSourceSha256: params.expectedSourceSha256,
+      decisions: params.decisions,
+      skippedOccurrences: params.skippedOccurrences,
+      styleId: params.styleId,
+      locale: params.locale,
+      adapterMode: params.adapterMode,
+      bibliographyOption: params.bibliographyOption,
+    });
+
+    const targetSdts = await extractSmartSdtsFromDocx(result.reconciledBytes);
+    const convertedEntries = result.auditReport.entries.filter((e) => e.action === 'converted');
+
+    await Word.run(async (context) => {
+      const paragraphs = context.document.body.paragraphs;
+      paragraphs.load('items');
+      const existingControls = context.document.contentControls;
+      existingControls.load('items/tag');
+      await context.sync();
+
+      const existingTags = new Set(existingControls.items.map((c) => c.tag));
+      const newCitationSdts = targetSdts.citations.filter((s) => !existingTags.has(s.tag));
+
+      // Apply right-to-left by paragraphIndex so offsets/indices stay stable.
+      const pairs = convertedEntries
+        .map((entry, idx) => ({ entry, sdt: newCitationSdts[idx] }))
+        .filter(
+          (p): p is { entry: (typeof convertedEntries)[number]; sdt: ParsedSmartSdtSummary } =>
+            Boolean(p.sdt),
+        )
+        .sort((a, b) => b.entry.paragraphIndex - a.entry.paragraphIndex);
+
+      for (const { entry, sdt } of pairs) {
+        const searchText = safeSearchQuery(entry.rawText);
+        if (!searchText) continue;
+
+        const targetPara = paragraphs.items[entry.paragraphIndex];
+        let matchedRange: Word.Range | null = null;
+        if (targetPara) {
+          const hits = targetPara.search(searchText, { matchCase: false });
+          hits.load('items');
+          await context.sync();
+          matchedRange = hits.items[0] ?? null;
+        }
+        if (!matchedRange) {
+          const docHits = context.document.body.search(searchText, { matchCase: false });
+          docHits.load('items');
+          await context.sync();
+          matchedRange = docHits.items[0] ?? null;
+        }
+        if (!matchedRange) continue;
+
+        const cc = matchedRange.insertContentControl();
+        cc.tag = sdt.tag;
+        if (sdt.isStandalone) {
+          cc.title = result.managedLabel;
+        }
+        cc.insertHtml(
+          sdt.html || escapeHtml(entry.renderedText),
+          Word.InsertLocation.replace,
+        );
+        await context.sync();
+      }
+
+      if (targetSdts.bibliography && params.bibliographyOption !== 'none') {
+        const bibCc = existingControls.items.find(
+          (c) =>
+            c.tag === MENDELEY_BIBLIOGRAPHY_TAG || c.tag === MCR_STANDALONE_BIBLIOGRAPHY_TAG,
+        );
+        const bibHtml = targetSdts.bibliography.html.replace(/\n/g, '<br/>');
+        if (bibCc) {
+          bibCc.tag = targetSdts.bibliography.tag;
+          if (targetSdts.bibliography.isStandalone) {
+            bibCc.title = result.managedLabel;
+          }
+          bibCc.insertHtml(bibHtml, Word.InsertLocation.replace);
+          await context.sync();
+        } else {
+          const endRange = context.document.body.insertParagraph(
+            '',
+            Word.InsertLocation.end,
+          );
+          const newBibCc = endRange.insertContentControl();
+          newBibCc.tag = targetSdts.bibliography.tag;
+          if (targetSdts.bibliography.isStandalone) {
+            newBibCc.title = result.managedLabel;
+          }
+          newBibCc.insertHtml(bibHtml, Word.InsertLocation.replace);
+          await context.sync();
+        }
+      }
+    });
+
+    return result;
+  }
+
+  async switchCitationStyle(targetStyleId: string, locale: string): Promise<SwitchStyleResult> {
+    const currentBytes = await this.readActiveDocumentBytes();
+    const switchResult = await switchDocxCitationStyle(currentBytes, targetStyleId, { locale });
+    const updatedSdts = await extractSmartSdtsFromDocx(switchResult.updatedBytes);
+
+    const byCitationId = new Map<string, ParsedSmartSdtSummary>();
+    for (const cit of updatedSdts.citations) {
+      if (cit.citationId) {
+        byCitationId.set(cit.citationId, cit);
+      }
+    }
+
+    await Word.run(async (context) => {
+      const controls = context.document.contentControls;
+      controls.load('items/tag');
+      await context.sync();
+
+      for (const cc of controls.items) {
+        const citId = extractCitationIdFromTag(cc.tag);
+        if (citId) {
+          const updated = byCitationId.get(citId);
+          if (updated) {
+            cc.tag = updated.tag;
+            cc.insertHtml(updated.html, Word.InsertLocation.replace);
+          }
+          continue;
+        }
+        if (
+          updatedSdts.bibliography &&
+          (cc.tag === MENDELEY_BIBLIOGRAPHY_TAG || cc.tag === MCR_STANDALONE_BIBLIOGRAPHY_TAG)
+        ) {
+          cc.tag = updatedSdts.bibliography.tag;
+          cc.insertHtml(
+            updatedSdts.bibliography.html.replace(/\n/g, '<br/>'),
+            Word.InsertLocation.replace,
+          );
+        }
+      }
+      await context.sync();
+    });
+
+    return switchResult;
+  }
+}
+
+export async function createDefaultPreviewDocx(): Promise<Uint8Array> {
+  const zip = new JSZip();
+  zip.file(
+    '[Content_Types].xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`,
+  );
+  zip.file(
+    '_rels/.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`,
+  );
+  zip.file(
+    'word/document.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>Translational Cancer Genomics Manuscript (Preview)</w:t></w:r></w:p>
+    <w:p><w:r><w:t>The hallmarks of cancer framework organizes tumor biology into core capabilities (Hanahan &amp; Weinberg, 2011, p. 648).</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Jumper et al. (2021) demonstrated highly accurate protein structure prediction at atomic resolution.</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Clinical cohort disparities were reported in urban screening programs (Adeyemi et al., 2021).</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Follow-up modeling confirmed the same screening trend (Adeyemi et al., 2021).</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Metabolic reprogramming supports rapid proliferation (Vander Heiden et al., 2009).</w:t></w:r></w:p>
+    <w:p><w:r><w:t>References</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Hanahan, D., &amp; Weinberg, R. A. (2011). Hallmarks of Cancer: The Next Generation. </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>Cell</w:t></w:r><w:r><w:t>, 144(5), 646-674. https://doi.org/10.1016/j.cell.2011.02.013</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Jumper, J., et al. (2021). Highly accurate protein structure prediction with AlphaFold. </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>Nature</w:t></w:r><w:r><w:t>, 596, 583-589. https://doi.org/10.1038/s41586-021-03819-2</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Vander Heiden, M. G., Cantley, L. C., &amp; Thompson, C. B. (2009). Understanding the Warburg Effect: The Metabolic Requirements of Cell Proliferation. </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>Science</w:t></w:r><w:r><w:t>, 324(5930), 1029-1033. https://doi.org/10.1126/science.1160809</w:t></w:r></w:p>
+  </w:body>
+</w:document>`,
+  );
+  return zip.generateAsync({ type: 'uint8array' });
+}
+
+export class InMemoryPreviewWordBridge implements WordHostAdapter {
+  readonly hostMode = 'preview' as const;
+  readonly hostLabel = 'Preview Host (Browser / Test Sandbox)';
+  private bytes: Uint8Array | null;
+  private fileName: string;
+  lastLocated: { rawText: string; paragraphIndex: number } | null = null;
+
+  constructor(initialBytes?: Uint8Array, fileName = 'preview-manuscript.docx') {
+    this.bytes = initialBytes ? new Uint8Array(initialBytes) : null;
+    this.fileName = fileName;
+  }
+
+  async detectWordHost(): Promise<boolean> {
+    return false;
+  }
+
+  getDocumentName(): string {
+    return this.fileName;
+  }
+
+  loadPreviewDocument(bytes: Uint8Array, fileName = 'uploaded-manuscript.docx'): void {
+    this.bytes = new Uint8Array(bytes);
+    this.fileName = fileName;
+  }
+
+  async readActiveDocumentBytes(): Promise<Uint8Array> {
+    if (!this.bytes) {
+      this.bytes = await createDefaultPreviewDocx();
+    }
+    return new Uint8Array(this.bytes);
+  }
+
+  async locateCitationInWord(rawText: string, paragraphIndex: number): Promise<LocateResult> {
+    this.lastLocated = { rawText, paragraphIndex };
+    return {
+      found: true,
+      message: `Preview mode: focused "${rawText}" at paragraph ${paragraphIndex + 1}.`,
+    };
+  }
+
+  async convertCitations(params: ConvertCitationsParams): Promise<ApplyReconciledCitationsResult> {
+    const currentBytes = await this.readActiveDocumentBytes();
+    const result = await applyReconciledCitationsToDocx({
+      originalBytes: currentBytes,
+      expectedSourceSha256: params.expectedSourceSha256,
+      decisions: params.decisions,
+      skippedOccurrences: params.skippedOccurrences,
+      styleId: params.styleId,
+      locale: params.locale,
+      adapterMode: params.adapterMode,
+      bibliographyOption: params.bibliographyOption,
+    });
+    this.bytes = new Uint8Array(result.reconciledBytes);
+    return result;
+  }
+
+  async switchCitationStyle(targetStyleId: string, locale: string): Promise<SwitchStyleResult> {
+    const currentBytes = await this.readActiveDocumentBytes();
+    const result = await switchDocxCitationStyle(currentBytes, targetStyleId, { locale });
+    this.bytes = new Uint8Array(result.updatedBytes);
+    return result;
+  }
+}
+
+export function previewFormattedHtml(rawHtml: string): RichTextSegment[] {
+  return parseCiteprocHtmlToSegments(rawHtml);
+}

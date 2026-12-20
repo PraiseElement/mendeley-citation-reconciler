@@ -1,0 +1,52 @@
+{
+  "name": "mendeley-citation-reconciler",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "inspect": "tsx scripts/inspect-mendeley.ts",
+    "diff": "tsx scripts/diff-docx.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p packages/core/tsconfig.json --noEmit && tsc -p apps/word-addin/tsconfig.json --noEmit && tsc -p apps/web-app/tsconfig.json --noEmit",
+    "dev:word-addin": "npm --workspace @mcr/word-addin run dev",
+    "dev:web-app": "npm --workspace @mcr/web-app run dev",
+    "validate:word-addin": "npx -y office-addin-manifest validate apps/word-addin/manifest.xml",
+    "sideload:word-addin": "npx -y office-addin-dev-settings sideload apps/word-addin/manifest.xml desktop --app word",
+    "unsideload:word-addin": "npx -y office-addin-dev-settings unregister apps/word-addin/manifest.xml",
+    "manifest:prod": "tsx scripts/generate-prod-manifest.ts",
+    "validate:word-addin:prod": "npx -y office-addin-manifest validate apps/word-addin/manifest.prod.xml",
+    "sideload:word-addin:prod": "npx -y office-addin-dev-settings sideload apps/word-addin/manifest.prod.xml desktop --app word",
+    "build:word-addin": "npm --workspace @mcr/word-addin run build",
+    "build:web-app": "npm --workspace @mcr/web-app run build",
+    "build": "npm run build:word-addin && npm run build:web-app",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@vercel/functions": "^4.0.5",
+    "@xmldom/xmldom": "^0.9.8",
+    "citeproc": "^2.4.63",
+    "fast-xml-parser": "^4.5.0",
+    "jszip": "^3.10.1"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.2.0",
+    "@types/node": "^22.10.0",
+    "@types/office-js": "^1.0.480",
+    "@types/react": "^19.0.8",
+    "@types/react-dom": "^19.0.3",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^26.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  }
+}
