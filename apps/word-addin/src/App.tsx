@@ -30,7 +30,7 @@ import {
 import {
   batchApproveByDedupGroup,
   buildConversionPayload,
-  buildInitialDecisionMap,
+  mergeDecisionMapOnRescan,
   selectCandidateForItem,
   setOccurrenceAction,
   type DecisionMap,
@@ -132,8 +132,9 @@ export function WordAddinApp({
     setLibrarySourceLabel(sourceLabel);
     if (extraction) {
       const reconciled = reconcileCitations(extraction.occurrences, refs);
+      const nextDecisions = mergeDecisionMapOnRescan(results, decisions, reconciled, refs);
       setResults(reconciled);
-      setDecisions(buildInitialDecisionMap(reconciled));
+      setDecisions(nextDecisions);
     }
   };
 
@@ -149,8 +150,9 @@ export function WordAddinApp({
     setLibrarySourceLabel(`${librarySourceLabel} + ${sourceLabel}`);
     if (extraction) {
       const reconciled = reconcileCitations(extraction.occurrences, merged);
+      const nextDecisions = mergeDecisionMapOnRescan(results, decisions, reconciled, merged);
       setResults(reconciled);
-      setDecisions(buildInitialDecisionMap(reconciled));
+      setDecisions(nextDecisions);
     }
   };
 
@@ -167,10 +169,11 @@ export function WordAddinApp({
       const manuscript = await loadDocxManuscript(bytes);
       const extracted = extractCitationsFromDocx(manuscript);
       const reconciled = reconcileCitations(extracted.occurrences, references);
+      const nextDecisions = mergeDecisionMapOnRescan(results, decisions, reconciled, references);
 
       setExtraction(extracted);
       setResults(reconciled);
-      setDecisions(buildInitialDecisionMap(reconciled));
+      setDecisions(nextDecisions);
       setLastConvertResult(null);
       setLastStyleResult(null);
       setTab('review');

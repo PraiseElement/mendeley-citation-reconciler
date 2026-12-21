@@ -17,12 +17,28 @@ import {
 
 export interface LoadedDocxManuscript {
   sha256: string;
+  contentSha256: string;
   originalBytes: Uint8Array;
   zip: JSZip;
   documentXml: XmlDocument;
   paragraphs: IndexedParagraph[];
   existingSmartCitationCount: number;
   hasExistingSmartBibliography: boolean;
+}
+
+/**
+ * Compute a deterministic SHA-256 digest over canonical visible paragraph text.
+ * Unlike raw `.docx` ZIP archive hashes, this digest is invariant across Office.js
+ * `getFileAsync(Compressed)` re-zipping timestamps, `docProps/core.xml` metadata edits,
+ * transient `_GoBack` bookmarks, and background `<w:proofErr>` / `w:rsidR` run splits.
+ */
+export async function computeParagraphContentSha256(
+  paragraphs: ReadonlyArray<Pick<IndexedParagraph, 'xmlPart' | 'containerKind' | 'fullText'>>,
+): Promise<string> {
+  const canonical = paragraphs
+    .map((p) => `${p.xmlPart}\t${p.containerKind}\t${p.fullText}`)
+    .join('\n');
+  return computeSha256Hex(new TextEncoder().encode(canonical));
 }
 
 function countSmartSdts(doc: XmlDocument): {
@@ -78,10 +94,12 @@ export async function loadDocxManuscript(bytes: Uint8Array): Promise<LoadedDocxM
   const { text } = decodeXmlBytes(docBytes);
   const documentXml = parseXmlDocument(text);
   const paragraphs = indexDocumentParagraphs(documentXml, 'word/document.xml');
+  const contentSha256 = await computeParagraphContentSha256(paragraphs);
   const { smartCitations, hasSmartBibliography } = countSmartSdts(documentXml);
 
   return {
     sha256,
+    contentSha256,
     originalBytes,
     zip,
     documentXml,

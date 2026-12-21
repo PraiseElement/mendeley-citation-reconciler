@@ -27,7 +27,7 @@ body {
 .mcr-header {
   background: var(--mcr-surface);
   border-bottom: 1px solid var(--mcr-border);
-  padding: 0.52rem 0.72rem;
+  padding: 0.52rem 1.45rem 0.52rem 0.72rem;
   display: flex;
   flex-direction: column;
   gap: 0.42rem;

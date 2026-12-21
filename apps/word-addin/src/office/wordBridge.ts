@@ -4,15 +4,18 @@ import {
   decodeMcrStandaloneCitationTag,
   decodeMendeleyCitationTag,
   decodeXmlBytes,
+  extractCitationsFromDocx,
   getAttr,
   getDirectChildren,
   getLocalName,
+  loadDocxManuscript,
   MCR_STANDALONE_BIBLIOGRAPHY_TAG,
   MCR_STANDALONE_CITATION_TAG_PREFIX,
   MENDELEY_BIBLIOGRAPHY_TAG,
   MENDELEY_CITATION_TAG_PREFIX,
   parseCiteprocHtmlToSegments,
   parseXmlDocument,
+  StaleDocumentChecksumError,
   switchDocxCitationStyle,
   type ApplyReconciledCitationsResult,
   type ApprovedCitationDecision,
@@ -320,6 +323,111 @@ function safeSearchQuery(rawText: string): string {
   return rawText.trim().slice(0, 200);
 }
 
+/**
+ * Re-anchor approved citation decisions onto live extracted occurrences when the user
+ * edited prose or added/removed paragraphs in Word between scanning and converting.
+ */
+export function reanchorDecisionsToLiveOccurrences(
+  decisions: ReadonlyArray<ApprovedCitationDecision>,
+  liveOccurrences: ReadonlyArray<ExtractedCitationOccurrence>,
+): {
+  decisions: ApprovedCitationDecision[];
+  skippedOccurrences: ExtractedCitationOccurrence[];
+} {
+  const claimedLiveIndices = new Set<number>();
+  const matchedByDecisionIdx = new Map<number, ExtractedCitationOccurrence>();
+
+  // Pass 1: exact paragraphIndex + startOffset + rawText + item count
+  decisions.forEach((decision, dIdx) => {
+    const oldOcc = decision.occurrence;
+    for (let lIdx = 0; lIdx < liveOccurrences.length; lIdx += 1) {
+      if (claimedLiveIndices.has(lIdx)) continue;
+      const liveOcc = liveOccurrences[lIdx]!;
+      if (
+        liveOcc.paragraphIndex === oldOcc.paragraphIndex &&
+        liveOcc.startOffset === oldOcc.startOffset &&
+        liveOcc.rawText === oldOcc.rawText &&
+        liveOcc.items.length === oldOcc.items.length
+      ) {
+        claimedLiveIndices.add(lIdx);
+        matchedByDecisionIdx.set(dIdx, liveOcc);
+        break;
+      }
+    }
+  });
+
+  // Pass 2: same paragraphIndex + exact rawText + item count (nearest startOffset)
+  decisions.forEach((decision, dIdx) => {
+    if (matchedByDecisionIdx.has(dIdx)) return;
+    const oldOcc = decision.occurrence;
+    let bestLIdx = -1;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (let lIdx = 0; lIdx < liveOccurrences.length; lIdx += 1) {
+      if (claimedLiveIndices.has(lIdx)) continue;
+      const liveOcc = liveOccurrences[lIdx]!;
+      if (
+        liveOcc.paragraphIndex === oldOcc.paragraphIndex &&
+        liveOcc.rawText === oldOcc.rawText &&
+        liveOcc.items.length === oldOcc.items.length
+      ) {
+        const dist = Math.abs(liveOcc.startOffset - oldOcc.startOffset);
+        if (dist < bestDistance) {
+          bestDistance = dist;
+          bestLIdx = lIdx;
+        }
+      }
+    }
+    if (bestLIdx >= 0) {
+      claimedLiveIndices.add(bestLIdx);
+      matchedByDecisionIdx.set(dIdx, liveOccurrences[bestLIdx]!);
+    }
+  });
+
+  // Pass 3: shifted paragraphIndex + matching rawText or dedupGroupKey/mode (nearest paragraph & offset)
+  decisions.forEach((decision, dIdx) => {
+    if (matchedByDecisionIdx.has(dIdx)) return;
+    const oldOcc = decision.occurrence;
+    let bestLIdx = -1;
+    let bestCost = Number.POSITIVE_INFINITY;
+    for (let lIdx = 0; lIdx < liveOccurrences.length; lIdx += 1) {
+      if (claimedLiveIndices.has(lIdx)) continue;
+      const liveOcc = liveOccurrences[lIdx]!;
+      if (liveOcc.items.length !== oldOcc.items.length) continue;
+      const exactText = liveOcc.rawText === oldOcc.rawText;
+      const sameSignature =
+        liveOcc.dedupGroupKey === oldOcc.dedupGroupKey && liveOcc.mode === oldOcc.mode;
+      if (!exactText && !sameSignature) continue;
+
+      const cost =
+        (exactText ? 0 : 500000) +
+        Math.abs(liveOcc.paragraphIndex - oldOcc.paragraphIndex) * 10000 +
+        Math.abs(liveOcc.startOffset - oldOcc.startOffset);
+      if (cost < bestCost) {
+        bestCost = cost;
+        bestLIdx = lIdx;
+      }
+    }
+    if (bestLIdx >= 0) {
+      claimedLiveIndices.add(bestLIdx);
+      matchedByDecisionIdx.set(dIdx, liveOccurrences[bestLIdx]!);
+    }
+  });
+
+  const reanchoredDecisions: ApprovedCitationDecision[] = [];
+  decisions.forEach((decision, dIdx) => {
+    const liveOcc = matchedByDecisionIdx.get(dIdx);
+    if (liveOcc) {
+      reanchoredDecisions.push({
+        ...decision,
+        occurrence: liveOcc,
+      });
+    }
+  });
+
+  const skippedOccurrences = liveOccurrences.filter((_, idx) => !claimedLiveIndices.has(idx));
+  return { decisions: reanchoredDecisions, skippedOccurrences };
+}
+
 async function waitForOfficeGlobal(): Promise<boolean> {
   if (typeof Office !== 'undefined' && typeof Office.onReady === 'function') {
     return true;
@@ -348,6 +456,7 @@ export class OfficeJsWordBridge implements WordHostAdapter {
   readonly hostMode = 'word' as const;
   readonly hostLabel = 'Microsoft Word (Live Office.js)';
   private lastDocumentName = 'Active Word Document.docx';
+  private knownScanSnapshots = new Map<string, { rawSha256: string; contentSha256: string }>();
 
   async detectWordHost(): Promise<boolean> {
     const hasOffice = await waitForOfficeGlobal();
@@ -375,7 +484,19 @@ export class OfficeJsWordBridge implements WordHostAdapter {
   }
 
   async readActiveDocumentBytes(): Promise<Uint8Array> {
-    return readCompressedDocxViaOfficeJs();
+    const bytes = await readCompressedDocxViaOfficeJs();
+    try {
+      const manuscript = await loadDocxManuscript(bytes);
+      const snapshot = {
+        rawSha256: manuscript.sha256,
+        contentSha256: manuscript.contentSha256,
+      };
+      this.knownScanSnapshots.set(manuscript.sha256, snapshot);
+      this.knownScanSnapshots.set(manuscript.contentSha256, snapshot);
+    } catch {
+      // Let downstream callers surface invalid DOCX errors naturally.
+    }
+    return bytes;
   }
 
   async locateCitationInWord(rawText: string, paragraphIndex: number): Promise<LocateResult> {
@@ -424,12 +545,52 @@ export class OfficeJsWordBridge implements WordHostAdapter {
   }
 
   async convertCitations(params: ConvertCitationsParams): Promise<ApplyReconciledCitationsResult> {
-    const currentBytes = await this.readActiveDocumentBytes();
+    const currentBytes = await readCompressedDocxViaOfficeJs();
+    const currentManuscript = await loadDocxManuscript(currentBytes);
+
+    let effectiveExpectedHash = params.expectedSourceSha256;
+    let effectiveDecisions = params.decisions;
+    let effectiveSkipped = params.skippedOccurrences;
+
+    const knownSnapshot = params.expectedSourceSha256
+      ? this.knownScanSnapshots.get(params.expectedSourceSha256)
+      : undefined;
+
+    if (!params.expectedSourceSha256) {
+      effectiveExpectedHash = currentManuscript.contentSha256;
+    } else if (
+      params.expectedSourceSha256 === currentManuscript.sha256 ||
+      params.expectedSourceSha256 === currentManuscript.contentSha256
+    ) {
+      effectiveExpectedHash = currentManuscript.contentSha256;
+    } else if (knownSnapshot) {
+      if (knownSnapshot.contentSha256 === currentManuscript.contentSha256) {
+        // Office.js getFileAsync re-zipped with new timestamps / metadata / bookmarks, text unchanged
+        effectiveExpectedHash = currentManuscript.contentSha256;
+      } else {
+        // Visible manuscript text changed in Word after scanning — re-anchor onto live occurrences
+        const liveExtracted = extractCitationsFromDocx(currentManuscript);
+        const reanchored = reanchorDecisionsToLiveOccurrences(
+          params.decisions,
+          liveExtracted.occurrences,
+        );
+        if (params.decisions.length > 0 && reanchored.decisions.length === 0) {
+          throw new StaleDocumentChecksumError(
+            params.expectedSourceSha256,
+            currentManuscript.sha256,
+          );
+        }
+        effectiveDecisions = reanchored.decisions;
+        effectiveSkipped = reanchored.skippedOccurrences;
+        effectiveExpectedHash = currentManuscript.contentSha256;
+      }
+    }
+
     const result = await applyReconciledCitationsToDocx({
       originalBytes: currentBytes,
-      expectedSourceSha256: params.expectedSourceSha256,
-      decisions: params.decisions,
-      skippedOccurrences: params.skippedOccurrences,
+      expectedSourceSha256: effectiveExpectedHash,
+      decisions: effectiveDecisions,
+      skippedOccurrences: effectiveSkipped,
       styleId: params.styleId,
       locale: params.locale,
       adapterMode: params.adapterMode,
@@ -449,14 +610,29 @@ export class OfficeJsWordBridge implements WordHostAdapter {
       const existingTags = new Set(existingControls.items.map((c) => c.tag));
       const newCitationSdts = targetSdts.citations.filter((s) => !existingTags.has(s.tag));
 
-      // Apply right-to-left by paragraphIndex so offsets/indices stay stable.
+      // Apply right-to-left by paragraphIndex (and startOffset within paragraph) so offsets stay stable.
       const pairs = convertedEntries
-        .map((entry, idx) => ({ entry, sdt: newCitationSdts[idx] }))
+        .map((entry, idx) => ({
+          entry,
+          sdt: newCitationSdts[idx],
+          startOffset: effectiveDecisions[idx]?.occurrence.startOffset ?? 0,
+        }))
         .filter(
-          (p): p is { entry: (typeof convertedEntries)[number]; sdt: ParsedSmartSdtSummary } =>
-            Boolean(p.sdt),
+          (
+            p,
+          ): p is {
+            entry: (typeof convertedEntries)[number];
+            sdt: ParsedSmartSdtSummary;
+            startOffset: number;
+          } => Boolean(p.sdt),
         )
-        .sort((a, b) => b.entry.paragraphIndex - a.entry.paragraphIndex);
+        .sort((a, b) =>
+          b.entry.paragraphIndex !== a.entry.paragraphIndex
+            ? b.entry.paragraphIndex - a.entry.paragraphIndex
+            : b.startOffset - a.startOffset,
+        );
+
+      const seenInParagraphByQuery = new Map<string, number>();
 
       for (const { entry, sdt } of pairs) {
         const searchText = safeSearchQuery(entry.rawText);
@@ -468,7 +644,13 @@ export class OfficeJsWordBridge implements WordHostAdapter {
           const hits = targetPara.search(searchText, { matchCase: false });
           hits.load('items');
           await context.sync();
-          matchedRange = hits.items[0] ?? null;
+          if (hits.items.length > 0) {
+            const seenKey = `${entry.paragraphIndex}::${searchText.toLowerCase()}`;
+            const seenCount = seenInParagraphByQuery.get(seenKey) ?? 0;
+            seenInParagraphByQuery.set(seenKey, seenCount + 1);
+            const pickIndex = Math.max(0, hits.items.length - 1 - seenCount);
+            matchedRange = hits.items[pickIndex] ?? hits.items[0] ?? null;
+          }
         }
         if (!matchedRange) {
           const docHits = context.document.body.search(searchText, { matchCase: false });

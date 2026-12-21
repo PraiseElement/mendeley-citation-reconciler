@@ -52,6 +52,7 @@ export interface ExtractedCitationOccurrence {
 
 export interface ManuscriptExtractionResult {
   sha256: string;
+  contentSha256: string;
   totalParagraphs: number;
   existingSmartCitationCount: number;
   hasExistingSmartBibliography: boolean;

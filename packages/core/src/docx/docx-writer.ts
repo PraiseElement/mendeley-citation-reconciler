@@ -36,6 +36,7 @@ import {
   type ReconciliationAuditEntry,
   type ReconciliationAuditReport,
 } from '../validation/index.js';
+import { computeParagraphContentSha256 } from './docx-reader.js';
 import { indexDocumentParagraphs, isolateCitationRunSpan } from './run-mapper.js';
 import {
   computeSha256Hex,
@@ -283,6 +284,44 @@ function toCanonicalStub(csl: FormatClusterInput['items'][number]['csl'], kind: 
   };
 }
 
+function findNearestUnclaimedSpan(
+  fullText: string,
+  rawText: string,
+  expectedStart: number,
+  claimed: ReadonlyArray<{ start: number; end: number }>,
+): { start: number; end: number } | null {
+  if (!rawText) return null;
+  const overlapsClaimed = (start: number, end: number): boolean =>
+    claimed.some((c) => start < c.end && end > c.start);
+
+  const exactEnd = expectedStart + rawText.length;
+  if (
+    expectedStart >= 0 &&
+    exactEnd <= fullText.length &&
+    fullText.slice(expectedStart, exactEnd) === rawText &&
+    !overlapsClaimed(expectedStart, exactEnd)
+  ) {
+    return { start: expectedStart, end: exactEnd };
+  }
+
+  let best: { start: number; end: number; distance: number } | null = null;
+  let searchFrom = 0;
+  while (searchFrom <= fullText.length - rawText.length) {
+    const idx = fullText.indexOf(rawText, searchFrom);
+    if (idx === -1) break;
+    const end = idx + rawText.length;
+    if (!overlapsClaimed(idx, end)) {
+      const distance = Math.abs(idx - expectedStart);
+      if (!best || distance < best.distance) {
+        best = { start: idx, end, distance };
+      }
+    }
+    searchFrom = idx + 1;
+  }
+
+  return best ? { start: best.start, end: best.end } : null;
+}
+
 /**
  * Non-destructively apply approved citation reconciliation decisions to a `.docx` buffer,
  * verify OOXML preservation, and return the reconciled `.docx` plus a CSV/JSON audit report.
@@ -293,10 +332,6 @@ export async function applyReconciledCitationsToDocx(
   const immutableOriginal = new Uint8Array(params.originalBytes);
   const sourceSha256 = await computeSha256Hex(immutableOriginal);
 
-  if (params.expectedSourceSha256 && params.expectedSourceSha256 !== sourceSha256) {
-    throw new StaleDocumentChecksumError(params.expectedSourceSha256, sourceSha256);
-  }
-
   const zip = await JSZip.loadAsync(immutableOriginal);
   const docEntry = zip.file('word/document.xml');
   if (!docEntry) {
@@ -306,6 +341,14 @@ export async function applyReconciledCitationsToDocx(
   const docXmlText = decodeXmlBytes(await docEntry.async('uint8array')).text;
   const docXml = parseXmlDocument(docXmlText);
   const paragraphs = indexDocumentParagraphs(docXml, 'word/document.xml');
+
+  if (params.expectedSourceSha256 && params.expectedSourceSha256 !== sourceSha256) {
+    const sourceContentSha256 = await computeParagraphContentSha256(paragraphs);
+    if (params.expectedSourceSha256 !== sourceContentSha256) {
+      throw new StaleDocumentChecksumError(params.expectedSourceSha256, sourceSha256);
+    }
+  }
+
   const bibMining = mineManuscriptBibliography(paragraphs);
 
   const { citationSdts: existingSmartSdts, bibliographySdts, paragraphOrderMap } =
@@ -471,13 +514,34 @@ export async function applyReconciledCitationsToDocx(
       throw new Error(`Paragraph index ${pIdx} not found in word/document.xml.`);
     }
 
-    const sortedDesc = [...decisionIndices].sort(
+    const orderedAsc = [...decisionIndices].sort(
       (a, b) =>
-        params.decisions[b]!.occurrence.startOffset -
-        params.decisions[a]!.occurrence.startOffset,
+        params.decisions[a]!.occurrence.startOffset -
+        params.decisions[b]!.occurrence.startOffset,
     );
 
-    for (const dIdx of sortedDesc) {
+    const claimedSpans: Array<{ start: number; end: number }> = [];
+    const resolvedSpans = orderedAsc.map((dIdx) => {
+      const occ = params.decisions[dIdx]!.occurrence;
+      const span = findNearestUnclaimedSpan(
+        para.fullText,
+        occ.rawText,
+        occ.startOffset,
+        claimedSpans,
+      );
+      if (!span) {
+        throw new StaleDocumentChecksumError(
+          params.expectedSourceSha256 ?? sourceSha256,
+          sourceSha256,
+        );
+      }
+      claimedSpans.push(span);
+      return { dIdx, start: span.start, end: span.end };
+    });
+
+    const sortedDesc = [...resolvedSpans].sort((a, b) => b.start - a.start);
+
+    for (const { dIdx, start, end } of sortedDesc) {
       const decision = params.decisions[dIdx]!;
       const resolved = preliminaryOccurrences[dIdx]!;
       const fmt = formatted.clusters.get(resolved.citationId);
@@ -488,8 +552,8 @@ export async function applyReconciledCitationsToDocx(
 
       const isolated = isolateCitationRunSpan(
         para.paragraphElement,
-        decision.occurrence.startOffset,
-        decision.occurrence.endOffset,
+        start,
+        end,
       );
 
       const { sdtElement, metadataEntry } = adapter.createCitationSdt(

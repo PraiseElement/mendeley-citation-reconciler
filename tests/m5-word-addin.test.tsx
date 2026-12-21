@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
+import JSZip from 'jszip';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  computeSha256Hex,
   extractCitationsFromDocx,
   loadDocxManuscript,
   MCR_STANDALONE_CITATION_TAG_PREFIX,
@@ -428,6 +430,172 @@ ER  -`,
 
     await waitFor(() => {
       expect(screen.getAllByText(/Native Mendeley Cite \(v3\)/i).length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  it('OfficeJsWordBridge succeeds when Word getFileAsync mutates ZIP timestamps, core.xml metadata, _GoBack bookmarks, and proofErr tags', async () => {
+    const docxBytes = await createDefaultPreviewDocx();
+    const mocks = installOfficeAndWordMocks(docxBytes);
+    const bridge = new OfficeJsWordBridge();
+    await bridge.detectWordHost();
+
+    const scannedBytes = await bridge.readActiveDocumentBytes();
+    const manuscript = await loadDocxManuscript(scannedBytes);
+    const extracted = extractCitationsFromDocx(manuscript);
+    const reconciled = reconcileCitations(extracted.occurrences, CORPUS_LIBRARY);
+
+    const approved = reconciled
+      .filter((r) => r.overallStatus === 'AUTO_APPROVED')
+      .map((r) => ({
+        occurrence: r.occurrence,
+        items: r.itemResults.map((ir) => ({
+          reference: ir.topCandidate!.reference,
+          locator: ir.extractedItem.locator,
+          locatorLabel: ir.extractedItem.locatorLabel,
+          suppressAuthor: r.occurrence.mode === 'suppress-author',
+          composite: r.occurrence.mode === 'narrative',
+        })),
+      }));
+
+    // Simulate Word re-packaging the DOCX on the next getFileAsync call with new timestamps,
+    // docProps/core.xml revision bump, _GoBack bookmark, and spellcheck proofErr elements.
+    const driftedZip = await JSZip.loadAsync(scannedBytes);
+    const xml = await driftedZip.file('word/document.xml')!.async('string');
+    const mutatedXml = xml
+      .replace(
+        '<w:p><w:r><w:t>The hallmarks of cancer framework',
+        '<w:p><w:bookmarkStart w:id="0" w:name="_GoBack"/><w:bookmarkEnd w:id="0"/><w:proofErr w:type="spellStart"/><w:r><w:t>The hallmarks of cancer framework',
+      )
+      .replace(
+        'p. 648).</w:t></w:r></w:p>',
+        'p. 648).</w:t></w:r><w:proofErr w:type="spellEnd"/></w:p>',
+      );
+    const futureDate = new Date('2027-06-15T12:34:56Z');
+    driftedZip.file('word/document.xml', mutatedXml, { date: futureDate });
+    driftedZip.file(
+      'docProps/core.xml',
+      '<?xml version="1.0" encoding="UTF-8"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"><cp:revision>99</cp:revision></cp:coreProperties>',
+      { date: futureDate },
+    );
+    const driftedBytes = await driftedZip.generateAsync({ type: 'uint8array' });
+    const driftedRawSha = await computeSha256Hex(driftedBytes);
+    expect(driftedRawSha).not.toBe(extracted.sha256);
+
+    mocks.setBytes(driftedBytes);
+
+    const convertRes = await bridge.convertCitations({
+      expectedSourceSha256: extracted.sha256,
+      decisions: approved,
+      skippedOccurrences: [],
+      styleId: 'apa',
+      locale: 'en-US',
+      adapterMode: 'auto',
+      bibliographyOption: 'replace-plain-text',
+    });
+
+    expect(convertRes.auditReport.totalConverted).toBe(approved.length);
+    expect(convertRes.preservation.passed).toBe(true);
+  });
+
+  it('OfficeJsWordBridge re-anchors approved decisions when the user edits prose and inserts paragraphs in Word after scanning', async () => {
+    const docxBytes = await createDefaultPreviewDocx();
+    const mocks = installOfficeAndWordMocks(docxBytes);
+    const bridge = new OfficeJsWordBridge();
+    await bridge.detectWordHost();
+
+    const scannedBytes = await bridge.readActiveDocumentBytes();
+    const manuscript = await loadDocxManuscript(scannedBytes);
+    const extracted = extractCitationsFromDocx(manuscript);
+    const reconciled = reconcileCitations(extracted.occurrences, CORPUS_LIBRARY);
+
+    const approved = reconciled
+      .filter((r) => r.overallStatus === 'AUTO_APPROVED')
+      .map((r) => ({
+        occurrence: r.occurrence,
+        items: r.itemResults.map((ir) => ({
+          reference: ir.topCandidate!.reference,
+          locator: ir.extractedItem.locator,
+          locatorLabel: ir.extractedItem.locatorLabel,
+          suppressAuthor: r.occurrence.mode === 'suppress-author',
+          composite: r.occurrence.mode === 'narrative',
+        })),
+      }));
+
+    // Simulate user inserting a new paragraph at the top AND editing sentence wording before a citation
+    const editedZip = await JSZip.loadAsync(scannedBytes);
+    const xml = await editedZip.file('word/document.xml')!.async('string');
+    const editedXml = xml
+      .replace(
+        '<w:body>',
+        '<w:body>\n    <w:p><w:r><w:t>Author Note: Revised draft during MCR task-pane review.</w:t></w:r></w:p>',
+      )
+      .replace(
+        'The hallmarks of cancer framework organizes tumor biology into core capabilities',
+        'In modern oncology, the updated hallmarks of cancer framework organizes tumor biology into core capabilities',
+      );
+    editedZip.file('word/document.xml', editedXml);
+    const editedBytes = await editedZip.generateAsync({ type: 'uint8array' });
+    const editedManuscript = await loadDocxManuscript(editedBytes);
+    expect(editedManuscript.contentSha256).not.toBe(manuscript.contentSha256);
+
+    mocks.setBytes(editedBytes);
+
+    const convertRes = await bridge.convertCitations({
+      expectedSourceSha256: extracted.sha256,
+      decisions: approved,
+      skippedOccurrences: [],
+      styleId: 'apa',
+      locale: 'en-US',
+      adapterMode: 'auto',
+      bibliographyOption: 'replace-plain-text',
+    });
+
+    expect(convertRes.auditReport.totalConverted).toBe(approved.length);
+    expect(convertRes.preservation.passed).toBe(true);
+    // Paragraph index of first citation shifted from 1 to 2 due to inserted top paragraph
+    expect(convertRes.auditReport.entries[0]?.paragraphIndex).toBe(2);
+  });
+
+  it('WordAddinApp preserves manual ambiguous citation selections across document rescans', async () => {
+    const docxBytes = await createDefaultPreviewDocx();
+    const previewBridge = new InMemoryPreviewWordBridge(docxBytes, 'rescan-manuscript.docx');
+
+    render(<WordAddinApp bridge={previewBridge} initialReferences={CORPUS_LIBRARY} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Review/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Scan Document' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Citation Review Queue/i)).toBeTruthy();
+    });
+
+    // Initially 3 auto-approved, 2 ambiguous
+    expect(screen.getByRole('button', { name: /Proceed to Convert \(3 Approved\)/i })).toBeTruthy();
+
+    // Manually resolve both ambiguous Adeyemi occurrences
+    const adeyemiCards = screen.getAllByRole('article', { name: /Adeyemi et al\., 2021/i });
+    const firstSelect = adeyemiCards[0]!.querySelector('select')!;
+    fireEvent.change(firstSelect, {
+      target: { value: 'a1111111-1111-4111-8111-111111111111' },
+    });
+    const applyAllBtn = Array.from(adeyemiCards[0]!.querySelectorAll('button')).find((b) =>
+      /Apply to all 2 identical/i.test(b.textContent ?? ''),
+    )!;
+    fireEvent.click(applyAllBtn);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /Proceed to Convert \(5 Approved\)/i }),
+      ).toBeTruthy();
+    });
+
+    // Click Scan Document again (rescan) and verify all 5 approved decisions remain intact
+    fireEvent.click(screen.getByRole('button', { name: 'Scan Document' }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /Proceed to Convert \(5 Approved\)/i }),
+      ).toBeTruthy();
     });
   });
 });

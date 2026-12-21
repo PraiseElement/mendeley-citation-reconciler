@@ -36,6 +36,7 @@ import {
   batchApproveWebDedupGroup,
   buildInitialWebDecisions,
   buildWebConversionPayload,
+  mergeWebDecisionsOnRescan,
   selectWebCandidate,
   setWebOccurrenceAction,
   type WebDecisionMap,
@@ -127,15 +128,22 @@ export function WebApp({
     [results, decisions],
   );
 
-  const runReconciliation = (nextSession: WebManuscriptSession, nextRefs: CanonicalReference[]) => {
+  const runReconciliation = (
+    nextSession: WebManuscriptSession,
+    nextRefs: CanonicalReference[],
+    preserveManualChoices = false,
+  ) => {
     if (nextRefs.length === 0) {
       setResults([]);
       setDecisions({});
       return;
     }
     const reconciled = reconcileCitations(nextSession.extraction.occurrences, nextRefs);
+    const nextDecisions = preserveManualChoices
+      ? mergeWebDecisionsOnRescan(results, decisions, reconciled, nextRefs)
+      : buildInitialWebDecisions(reconciled);
     setResults(reconciled);
-    setDecisions(buildInitialWebDecisions(reconciled));
+    setDecisions(nextDecisions);
   };
 
   const handleSelectDocxFile = async (file: File) => {
@@ -191,7 +199,7 @@ export function WebApp({
     setLastConvertResult(null);
     setLastStyleResult(null);
     if (session) {
-      runReconciliation(session, refs);
+      runReconciliation(session, refs, true);
     }
   };
 
@@ -208,7 +216,7 @@ export function WebApp({
     setLastConvertResult(null);
     setLastStyleResult(null);
     if (session) {
-      runReconciliation(session, merged);
+      runReconciliation(session, merged, true);
     }
   };
 
@@ -312,7 +320,7 @@ export function WebApp({
     try {
       const refreshed = await loadWebManuscriptSession(session.originalBytes, session.fileName);
       setSession(refreshed);
-      runReconciliation(refreshed, references);
+      runReconciliation(refreshed, references, true);
       setLastConvertResult(null);
       setLastStyleResult(null);
       notify('Rescanned immutable source snapshot.', 'success');

@@ -37,6 +37,168 @@ export function buildInitialWebDecisions(
   return map;
 }
 
+export function mergeWebDecisionsOnRescan(
+  prevResults: ReadonlyArray<OccurrenceReconciliationResult>,
+  prevDecisions: WebDecisionMap,
+  nextResults: ReadonlyArray<OccurrenceReconciliationResult>,
+  activeReferences?: ReadonlyArray<CanonicalReference>,
+): WebDecisionMap {
+  const nextMap = buildInitialWebDecisions([...nextResults]);
+  if (prevResults.length === 0) {
+    return nextMap;
+  }
+
+  const refByKey = activeReferences
+    ? new Map(activeReferences.map((r) => [r.source_record_key, r]))
+    : null;
+
+  const manualEntries: Array<{
+    res: OccurrenceReconciliationResult;
+    decision: WebOccurrenceDecision;
+  }> = [];
+
+  for (const prevRes of prevResults) {
+    const prevDec = prevDecisions[prevRes.occurrence.occurrenceId];
+    if (!prevDec || !prevDec.userConfirmed) continue;
+
+    if (prevRes.overallStatus === 'AUTO_APPROVED') {
+      const isDefaultAuto =
+        prevDec.action === 'approve' &&
+        prevRes.itemResults.every(
+          (ir) =>
+            ir.topCandidate &&
+            prevDec.selectedRefByItemIndex[ir.itemIndex]?.source_record_key ===
+              ir.topCandidate.reference.source_record_key,
+        );
+      if (isDefaultAuto) continue;
+    }
+
+    manualEntries.push({ res: prevRes, decision: prevDec });
+  }
+
+  if (manualEntries.length === 0) {
+    return nextMap;
+  }
+
+  const claimedNextIndices = new Set<number>();
+  const matchedNextByManualIdx = new Map<number, number>();
+
+  manualEntries.forEach(({ res }, mIdx) => {
+    const oldOcc = res.occurrence;
+    for (let nIdx = 0; nIdx < nextResults.length; nIdx += 1) {
+      if (claimedNextIndices.has(nIdx)) continue;
+      const nextOcc = nextResults[nIdx]!.occurrence;
+      if (
+        nextOcc.paragraphIndex === oldOcc.paragraphIndex &&
+        nextOcc.startOffset === oldOcc.startOffset &&
+        nextOcc.rawText === oldOcc.rawText &&
+        nextOcc.items.length === oldOcc.items.length
+      ) {
+        claimedNextIndices.add(nIdx);
+        matchedNextByManualIdx.set(mIdx, nIdx);
+        break;
+      }
+    }
+  });
+
+  manualEntries.forEach(({ res }, mIdx) => {
+    if (matchedNextByManualIdx.has(mIdx)) return;
+    const oldOcc = res.occurrence;
+    let bestNIdx = -1;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (let nIdx = 0; nIdx < nextResults.length; nIdx += 1) {
+      if (claimedNextIndices.has(nIdx)) continue;
+      const nextOcc = nextResults[nIdx]!.occurrence;
+      if (
+        nextOcc.paragraphIndex === oldOcc.paragraphIndex &&
+        nextOcc.rawText === oldOcc.rawText &&
+        nextOcc.items.length === oldOcc.items.length
+      ) {
+        const dist = Math.abs(nextOcc.startOffset - oldOcc.startOffset);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestNIdx = nIdx;
+        }
+      }
+    }
+    if (bestNIdx >= 0) {
+      claimedNextIndices.add(bestNIdx);
+      matchedNextByManualIdx.set(mIdx, bestNIdx);
+    }
+  });
+
+  manualEntries.forEach(({ res }, mIdx) => {
+    if (matchedNextByManualIdx.has(mIdx)) return;
+    const oldOcc = res.occurrence;
+    let bestNIdx = -1;
+    let bestCost = Number.POSITIVE_INFINITY;
+    for (let nIdx = 0; nIdx < nextResults.length; nIdx += 1) {
+      if (claimedNextIndices.has(nIdx)) continue;
+      const nextOcc = nextResults[nIdx]!.occurrence;
+      if (nextOcc.items.length !== oldOcc.items.length) continue;
+      const exactText = nextOcc.rawText === oldOcc.rawText;
+      const sameSig =
+        nextOcc.dedupGroupKey === oldOcc.dedupGroupKey && nextOcc.mode === oldOcc.mode;
+      if (!exactText && !sameSig) continue;
+
+      const cost =
+        (exactText ? 0 : 500000) +
+        Math.abs(nextOcc.paragraphIndex - oldOcc.paragraphIndex) * 10000 +
+        Math.abs(nextOcc.startOffset - oldOcc.startOffset);
+      if (cost < bestCost) {
+        bestCost = cost;
+        bestNIdx = nIdx;
+      }
+    }
+    if (bestNIdx >= 0) {
+      claimedNextIndices.add(bestNIdx);
+      matchedNextByManualIdx.set(mIdx, bestNIdx);
+    }
+  });
+
+  manualEntries.forEach(({ decision }, mIdx) => {
+    const nIdx = matchedNextByManualIdx.get(mIdx);
+    if (nIdx === undefined) return;
+    const nextRes = nextResults[nIdx]!;
+    const fallback = nextMap[nextRes.occurrence.occurrenceId];
+    const mergedSelection: Record<number, CanonicalReference> = {
+      ...(fallback?.selectedRefByItemIndex ?? {}),
+    };
+
+    let allApprovedRefsValid = true;
+    for (const itemRes of nextRes.itemResults) {
+      const prevChosen = decision.selectedRefByItemIndex[itemRes.itemIndex];
+      if (!prevChosen) {
+        allApprovedRefsValid = false;
+        continue;
+      }
+      if (refByKey) {
+        const liveRef = refByKey.get(prevChosen.source_record_key);
+        if (!liveRef) {
+          allApprovedRefsValid = false;
+          continue;
+        }
+        mergedSelection[itemRes.itemIndex] = liveRef;
+      } else {
+        mergedSelection[itemRes.itemIndex] = prevChosen;
+      }
+    }
+
+    if (decision.action === 'approve' && !allApprovedRefsValid) {
+      return;
+    }
+
+    nextMap[nextRes.occurrence.occurrenceId] = {
+      occurrenceId: nextRes.occurrence.occurrenceId,
+      action: decision.action,
+      selectedRefByItemIndex: mergedSelection,
+      userConfirmed: true,
+    };
+  });
+
+  return nextMap;
+}
+
 export function isWebOccurrenceResolved(
   res: OccurrenceReconciliationResult,
   decision: WebOccurrenceDecision | undefined,

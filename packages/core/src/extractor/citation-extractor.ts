@@ -488,6 +488,7 @@ export function extractCitationsFromDocx(
 
   return {
     sha256: manuscript.sha256,
+    contentSha256: manuscript.contentSha256,
     totalParagraphs: manuscript.paragraphs.length,
     existingSmartCitationCount: manuscript.existingSmartCitationCount,
     hasExistingSmartBibliography: manuscript.hasExistingSmartBibliography,
