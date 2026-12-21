@@ -1,5 +1,6 @@
 import {
   extractValidUuid,
+  isInstitutionalAuthorName,
   normalizeDoi,
   normalizePmid,
   splitSurnameParticle,
@@ -50,6 +51,17 @@ export function mapMendeleyTypeToCsl(mendeleyType?: string): CslItemType {
 export function mapMendeleyPersonToCsl(person: MendeleyApiPerson): CslName {
   const rawLast = person.last_name?.trim() ?? '';
   const rawFirst = person.first_name?.trim() ?? '';
+
+  if (!rawFirst && rawLast && isInstitutionalAuthorName(rawLast)) {
+    return { literal: rawLast };
+  }
+  if (rawFirst && rawLast) {
+    const combined = `${rawFirst} ${rawLast}`.replace(/\s+/g, ' ').trim();
+    if (isInstitutionalAuthorName(combined)) {
+      return { literal: combined };
+    }
+  }
+
   const { nonDroppingParticle, family } = splitSurnameParticle(rawLast);
 
   return {

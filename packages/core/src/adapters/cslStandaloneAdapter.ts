@@ -3,6 +3,7 @@ import type { XmlDocument, XmlElement } from '../docx/index.js';
 import {
   buildBibliographyParagraph,
   buildFormattedRuns,
+  clearCslCharacterFlagsFromSdtPr,
   createWordEl,
   encodeMcrStandaloneCitationTag,
   MCR_STANDALONE_BIBLIOGRAPHY_TAG,
@@ -57,6 +58,7 @@ export class CslStandaloneAdapter implements CitationAdapter {
     const sdtPr = createWordEl(doc, 'sdtPr');
     if (templateRPr) {
       sdtPr.appendChild(templateRPr.cloneNode(true));
+      clearCslCharacterFlagsFromSdtPr(sdtPr);
     }
 
     const aliasEl = createWordEl(doc, 'alias');
@@ -86,9 +88,14 @@ export class CslStandaloneAdapter implements CitationAdapter {
     doc: XmlDocument,
     entries: RichTextSegment[][],
     sdtId: number,
+    templateRPr: XmlElement | null = null,
   ): XmlElement {
     const sdtEl = createWordEl(doc, 'sdt');
     const sdtPr = createWordEl(doc, 'sdtPr');
+    if (templateRPr) {
+      sdtPr.appendChild(templateRPr.cloneNode(true));
+      clearCslCharacterFlagsFromSdtPr(sdtPr);
+    }
 
     const aliasEl = createWordEl(doc, 'alias');
     aliasEl.setAttribute('w:val', 'MCR Bibliography (Standalone CSL)');
@@ -106,7 +113,7 @@ export class CslStandaloneAdapter implements CitationAdapter {
 
     const sdtContent = createWordEl(doc, 'sdtContent');
     for (const entrySegments of entries) {
-      sdtContent.appendChild(buildBibliographyParagraph(doc, entrySegments));
+      sdtContent.appendChild(buildBibliographyParagraph(doc, entrySegments, 480, templateRPr));
     }
     if (entries.length === 0) {
       sdtContent.appendChild(createWordEl(doc, 'p'));

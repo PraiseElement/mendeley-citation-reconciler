@@ -38,6 +38,185 @@ const SINGLE_WORD_PARTICLES = new Set([
   'ter',
 ]);
 
+const INSTITUTIONAL_STRICT_NOUNS = new Set([
+  'commission',
+  'organization',
+  'organisation',
+  'organizations',
+  'organisations',
+  'association',
+  'associations',
+  'institute',
+  'institutes',
+  'institution',
+  'institutions',
+  'foundation',
+  'authority',
+  'authorities',
+  'agency',
+  'agencies',
+  'department',
+  'departments',
+  'ministry',
+  'ministries',
+  'council',
+  'committee',
+  'committees',
+  'bureau',
+  'federation',
+  'parliament',
+  'government',
+  'corporation',
+  'company',
+  'ltd',
+  'plc',
+  'inc',
+  'llp',
+  'gmbh',
+  'consortium',
+  'administration',
+  'directorate',
+  'observatory',
+  'laboratory',
+  'laboratories',
+  'pharmacy',
+  'pharmaceutical',
+  'pharmaceuticals',
+  'healthcare',
+  'medicines',
+  'hospital',
+  'hospitals',
+  'logistics',
+  'regulatory',
+  'statistics',
+  'taskforce',
+]);
+
+const INSTITUTIONAL_CONTEXT_WORDS = new Set([
+  ...INSTITUTIONAL_STRICT_NOUNS,
+  'board',
+  'office',
+  'service',
+  'services',
+  'system',
+  'systems',
+  'center',
+  'centre',
+  'centers',
+  'centres',
+  'college',
+  'university',
+  'academy',
+  'society',
+  'union',
+  'nations',
+  'group',
+  'trust',
+  'network',
+  'alliance',
+  'coalition',
+  'forum',
+  'bank',
+  'court',
+  'executive',
+  'health',
+  'medicine',
+  'medical',
+  'clinic',
+  'england',
+  'scotland',
+  'wales',
+  'ireland',
+  'britain',
+  'british',
+  'european',
+  'national',
+  'international',
+  'world',
+  'global',
+  'federal',
+  'royal',
+  'public',
+  'community',
+  'digital',
+  'supply',
+  'industry',
+  'industrial',
+  'commerce',
+  'trade',
+  'treasury',
+  'standards',
+  'regulation',
+  'policy',
+  'research',
+  'press',
+  'publications',
+]);
+
+const KNOWN_TWO_LETTER_ACRONYMS = new Set([
+  'UK',
+  'EU',
+  'US',
+  'UN',
+  'HM',
+  'EC',
+  'AI',
+  'IT',
+  'BI',
+  'GP',
+]);
+
+/**
+ * Detect whether a comma-less multi-word author string represents an institutional,
+ * corporate, government, or title-like entity (e.g. "European Commission", "NHS England",
+ * "Community Pharmacy England", "World Health Organization", "Boots UK") rather than a
+ * personal "Given Family" human name.
+ */
+export function isInstitutionalAuthorName(rawName: string): boolean {
+  const trimmed = rawName.trim().replace(/\s+/g, ' ');
+  if (!trimmed || trimmed.includes(',')) return false;
+
+  const tokens = trimmed.split(' ');
+  if (tokens.length < 2) return false;
+
+  // Digit-bearing corporate or report names (e.g., "Logistics 4.0", "GS1 UK")
+  if (/\d/.test(trimmed)) return true;
+
+  const cleanedTokens = tokens.map((t) => t.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, ''));
+  const lowerTokens = cleanedTokens.map((t) => t.toLowerCase());
+
+  // Strict organizational head nouns never appear as personal Given+Family names
+  if (lowerTokens.some((t) => INSTITUTIONAL_STRICT_NOUNS.has(t))) {
+    return true;
+  }
+
+  // Acronym tokens (e.g. "NHS England", "WHO Europe", "Boots UK", "HM Government")
+  for (let i = 0; i < cleanedTokens.length; i += 1) {
+    const tok = cleanedTokens[i]!;
+    if (/^[A-Z]{3,}$/.test(tok)) return true;
+    if (KNOWN_TWO_LETTER_ACRONYMS.has(tok)) return true;
+    if (i === 0 && /^[A-Z]{2,}$/.test(tok) && !tokens[i]!.endsWith('.')) return true;
+  }
+
+  // Prepositional institutional connectors ("Bank of England", "Center for Disease Control")
+  for (let i = 1; i < lowerTokens.length - 1; i += 1) {
+    const lw = lowerTokens[i]!;
+    if ((lw === 'of' || lw === 'for') && !SINGLE_WORD_PARTICLES.has(lw)) {
+      return true;
+    }
+  }
+
+  // Require >= 2 context institutional words when one word alone could be a human surname
+  // (e.g. "John England" has only 1 context word -> false; "Community Pharmacy England" or
+  // "World Health" or "National Bank" has >= 2 -> true)
+  const contextHits = lowerTokens.filter((t) => INSTITUTIONAL_CONTEXT_WORDS.has(t)).length;
+  if (contextHits >= 2) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * Normalize a DOI string by stripping URL/prefix wrappers and trailing punctuation.
  */
@@ -160,6 +339,10 @@ export function parseAuthorFullName(rawName: string): CslName {
       'dropping-particle': '',
       'non-dropping-particle': '',
     };
+  }
+
+  if (isInstitutionalAuthorName(trimmed)) {
+    return { literal: trimmed };
   }
 
   // Check if a particle starts before the final family token in "Given Particle Family"

@@ -265,10 +265,14 @@ export function ConvertAndStylePanel({
             type="button"
             className="mcr-btn mcr-btn-primary"
             style={{ width: '100%' }}
-            disabled={isBusy || approvedCount === 0}
+            disabled={isBusy || approvedCount === 0 || Boolean(lastConvertResult)}
             onClick={onConvert}
           >
-            {isBusy ? 'Working…' : `Convert ${approvedCount} Citations`}
+            {isBusy
+              ? 'Working…'
+              : lastConvertResult
+                ? `Converted ${lastConvertResult.auditReport.totalConverted} Citations`
+                : `Convert ${approvedCount} Citations`}
           </button>
         </div>
       </section>

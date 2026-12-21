@@ -1,6 +1,11 @@
 import type { ExtractedCitationItem, ExtractedCitationOccurrence } from '../extractor/index.js';
 import { getReferenceYear, type CanonicalReference } from '../schema/index.js';
-import { journalSimilarity, surnameSimilarity, titleSimilarity } from './similarity.js';
+import {
+  foldAndNormalize,
+  journalSimilarity,
+  surnameSimilarity,
+  titleSimilarity,
+} from './similarity.js';
 import type {
   AmbiguityReason,
   CandidateMatchScore,
@@ -43,9 +48,44 @@ function selectProfile(item: ExtractedCitationItem): MatchingProfile {
   return 'profile-b-author-year';
 }
 
+function primaryAgentSimilarity(item: ExtractedCitationItem, ref: CanonicalReference): number {
+  const firstAuthor = ref.csl.author?.[0];
+  if (firstAuthor) {
+    return surnameSimilarity(item.firstAuthorSurname, firstAuthor);
+  }
+
+  const firstEditor = ref.csl.editor?.[0];
+  const editorSim = firstEditor ? surnameSimilarity(item.firstAuthorSurname, firstEditor) : 0;
+
+  // Support anonymous / title-cited works (e.g., "(Logistics 4.0, 2022)") where CSL substitutes title
+  let titleAsAgentSim = 0;
+  if (ref.csl.title) {
+    const normQuery = foldAndNormalize(item.firstAuthorSurname);
+    const normFull = foldAndNormalize(ref.csl.title);
+    const normShort = foldAndNormalize(ref.csl.title.split(/[:–—\-]/)[0] ?? '');
+    if (normQuery && (normQuery === normFull || (normShort.length >= 4 && normQuery === normShort))) {
+      titleAsAgentSim = 1.0;
+    } else if (normQuery.length >= 5 && normFull.startsWith(`${normQuery} `)) {
+      titleAsAgentSim = 0.98;
+    } else if (normQuery.length >= 4) {
+      titleAsAgentSim = titleSimilarity(item.firstAuthorSurname, ref.csl.title) * 0.9;
+    }
+  }
+
+  return Math.max(editorSim, titleAsAgentSim);
+}
+
 function scoreCoAuthors(item: ExtractedCitationItem, ref: CanonicalReference): number {
   const authors = ref.csl.author ?? [];
   const refCount = authors.length;
+
+  if (refCount === 0) {
+    const editorCount = ref.csl.editor?.length ?? 0;
+    if (!item.hasEtAl && item.coAuthorSurnames.length === 0) {
+      return editorCount <= 1 ? 1.0 : 0.25;
+    }
+    return 0.25;
+  }
 
   if (!item.hasEtAl && item.coAuthorSurnames.length === 0) {
     return refCount === 1 ? 1.0 : 0.25;
@@ -127,8 +167,7 @@ export function scoreCandidate(
   ref: CanonicalReference,
 ): CandidateMatchScore {
   const profile = selectProfile(item);
-  const firstAuthor = ref.csl.author?.[0];
-  const sFirstAuthor = firstAuthor ? surnameSimilarity(item.firstAuthorSurname, firstAuthor) : 0;
+  const sFirstAuthor = primaryAgentSimilarity(item, ref);
   const sCoAuthors = scoreCoAuthors(item, ref);
   const refYear = getReferenceYear(ref.csl);
   const { sim: sYear, mismatch: yearMismatch } = scoreYear(item.year, refYear);
@@ -234,17 +273,14 @@ export function reconcileCitationItem(
   const opts = { ...DEFAULT_OPTIONS, ...options };
   const profile = selectProfile(item);
 
-  // Count strict surname + year matches across the entire collection for Profile B Uniqueness Gate
+  // Count strict surname/organization/title + year matches across the collection for Profile B Uniqueness Gate
   const collectionSurnameYearMatchCount = references.filter((ref) => {
-    const firstAuthor = ref.csl.author?.[0];
-    if (!firstAuthor) return false;
     return (
-      getReferenceYear(ref.csl) === item.year &&
-      surnameSimilarity(item.firstAuthorSurname, firstAuthor) >= 0.98
+      getReferenceYear(ref.csl) === item.year && primaryAgentSimilarity(item, ref) >= 0.98
     );
   }).length;
 
-  // Candidate blocking: keep all when collection <= 500, else filter by DOI exact match or author similarity >= 0.55
+  // Candidate blocking: keep all when collection <= 500, else filter by DOI exact match or primary agent similarity >= 0.55
   const blocked =
     references.length <= 500
       ? references
@@ -252,10 +288,7 @@ export function reconcileCitationItem(
           if (item.enrichment?.doi && ref.doi && item.enrichment.doi === ref.doi) {
             return true;
           }
-          const firstAuthor = ref.csl.author?.[0];
-          return firstAuthor
-            ? surnameSimilarity(item.firstAuthorSurname, firstAuthor) >= 0.55
-            : false;
+          return primaryAgentSimilarity(item, ref) >= 0.55;
         });
 
   const scored = blocked

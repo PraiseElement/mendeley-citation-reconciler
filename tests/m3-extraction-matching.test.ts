@@ -3,10 +3,13 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   extractCitationsFromDocx,
+  formatDocumentCitationsAndBibliography,
   getDirectChildren,
   isolateCitationRunSpan,
   journalSimilarity,
   loadDocxManuscript,
+  mapMendeleyDocumentToCanonical,
+  parseRis,
   reconcileCitations,
   scoreCandidate,
   serializeXmlDocument,
@@ -190,5 +193,102 @@ describe('Milestone 3: DOCX-01..DOCX-10 Extraction, Bibliography Mining & Dynami
     expect(extracted.existingSmartCitationCount).toBe(4);
     expect(extracted.hasExistingSmartBibliography).toBe(true);
     expect(extracted.occurrences).toHaveLength(0);
+  });
+
+  it('extracts and matches multi-word institutional authors, 3-author citations, and title-cited reports without chopping leading words', async () => {
+    const bodyXml = `
+      <w:p><w:r><w:t>Applying Davenport and Harris (2017) DELTA model alongside (Rigby, 2025) and (Sambiri et al., 2026). However, Davenport and Harris (2017) also noted maturity gaps.</w:t></w:r></w:p>
+      <w:p><w:r><w:t>Detection (Musattat, Alsharif, and Elhag, 2026) aligned with European Commission (2013) GDP and Annex 11 (European Commission, 2011).</w:t></w:r></w:p>
+      <w:p><w:r><w:t>In a simulation, Musattat, Alsharif and Elhag (2026) showed latency cuts and audits (European Commission, 2013).</w:t></w:r></w:p>
+      <w:p><w:r><w:t>Inventory cuts waste (Kumar, 2025; Logistics 4.0, 2022) and 2D barcodes (Community Pharmacy England, 2026) plus validation (NHS England, 2023).</w:t></w:r></w:p>
+      <w:p><w:r><w:t>Non-citation dates to ignore: roadmap (Q1 2027–Q4 2029) and Table 1 (2027–2029).</w:t></w:r></w:p>
+    `;
+
+    const buf = await createCustomDocxBuffer(bodyXml);
+    const manuscript = await loadDocxManuscript(buf);
+    const extracted = extractCitationsFromDocx(manuscript);
+
+    expect(extracted.occurrences.map((o) => o.rawText)).toEqual([
+      'Davenport and Harris (2017)',
+      '(Rigby, 2025)',
+      '(Sambiri et al., 2026)',
+      'Davenport and Harris (2017)',
+      '(Musattat, Alsharif, and Elhag, 2026)',
+      'European Commission (2013)',
+      '(European Commission, 2011)',
+      'Musattat, Alsharif and Elhag (2026)',
+      '(European Commission, 2013)',
+      '(Kumar, 2025; Logistics 4.0, 2022)',
+      '(Community Pharmacy England, 2026)',
+      '(NHS England, 2023)',
+    ]);
+
+    // Verify RIS & Mendeley API institutional names keep full literal names ("NHS England", not "England, N.")
+    const risRefs = parseRis(`TY  - RPRT
+AU  - European Commission
+TI  - Guidelines of 5 November 2013 on Good Distribution Practice
+PY  - 2013
+ER  -
+
+TY  - RPRT
+AU  - European Commission
+TI  - EudraLex Volume 4 Annex 11: Computerised Systems
+PY  - 2011
+ER  -
+
+TY  - RPRT
+AU  - Community Pharmacy England
+TI  - Post-Windsor Framework Barcode Readiness
+PY  - 2026
+ER  -
+
+TY  - BOOK
+TI  - Logistics 4.0: Digital Supply Chains
+PY  - 2022
+ER  -
+
+TY  - JOUR
+AU  - Kumar, Rajesh
+TI  - RFID Smart Dispensary Inventory
+PY  - 2025
+ER  -`);
+
+    // Simulate Mendeley API where user entered "NHS England" without checking Institution toggle
+    const mendeleyNhsRef = mapMendeleyDocumentToCanonical({
+      id: '99999999-8888-4777-8666-555555555555',
+      type: 'report',
+      title: 'Clinical AI Usability Validation Guidance',
+      authors: [{ first_name: 'NHS', last_name: 'England' }],
+      year: 2023,
+    });
+    expect(mendeleyNhsRef.csl.author?.[0]).toEqual({ literal: 'NHS England' });
+
+    const library = [...risRefs, mendeleyNhsRef];
+    const reconciled = reconcileCitations(extracted.occurrences, library);
+
+    const ecNarrative = reconciled.find((r) => r.occurrence.rawText === 'European Commission (2013)')!;
+    expect(ecNarrative.overallStatus).toBe('AUTO_APPROVED');
+
+    const kumarAndLogistics = reconciled.find(
+      (r) => r.occurrence.rawText === '(Kumar, 2025; Logistics 4.0, 2022)',
+    )!;
+    expect(kumarAndLogistics.overallStatus).toBe('AUTO_APPROVED');
+    expect(kumarAndLogistics.itemResults).toHaveLength(2);
+
+    const nhsMatch = reconciled.find((r) => r.occurrence.rawText === '(NHS England, 2023)')!;
+    expect(nhsMatch.overallStatus).toBe('AUTO_APPROVED');
+
+    // Verify Harvard formatting renders "(NHS England, 2023)", never "(England, 2023)"
+    const formatted = formatDocumentCitationsAndBibliography({
+      styleId: 'harvard',
+      clusters: [
+        {
+          citationId: 'cit-nhs',
+          mode: 'parenthetical',
+          items: [{ csl: mendeleyNhsRef.csl }],
+        },
+      ],
+    });
+    expect(formatted.clusters.get('cit-nhs')?.plainText).toBe('(NHS England, 2023)');
   });
 });

@@ -32,10 +32,14 @@ interface MockContentControl {
   title: string;
   html: string;
   font: {
+    name?: string;
+    size?: number;
+    color?: string;
     superscript: boolean;
     subscript: boolean;
     italic: boolean;
     bold: boolean;
+    load?: ReturnType<typeof vi.fn>;
   };
   insertHtml: ReturnType<typeof vi.fn>;
 }
@@ -93,6 +97,12 @@ function installOfficeAndWordMocks(initialDocxBytes: Uint8Array) {
 
   const makeMockRange = (text: string) => ({
     text,
+    font: {
+      name: 'Times New Roman',
+      size: 12,
+      color: '#000000',
+      load: vi.fn(),
+    },
     select: selectSpy,
     insertContentControl: vi.fn(() => {
       const cc: MockContentControl = {
@@ -104,11 +114,17 @@ function installOfficeAndWordMocks(initialDocxBytes: Uint8Array) {
           subscript: false,
           italic: false,
           bold: false,
+          load: vi.fn(),
         },
         insertHtml: vi.fn((html: string) => {
           cc.html = html;
+          // Simulate Word resetting unstyled HTML to Calibri 10pt unless explicit inline font style is present!
+          if (!/font-family:\s*"Times New Roman"/i.test(html)) {
+            cc.font.name = 'Calibri';
+            cc.font.size = 10;
+          }
           // Simulate Word's sticky superscript when an entire control is replaced with <sup>...</sup>
-          if (/^<sup>[\s\S]*<\/sup>$/i.test(html.trim())) {
+          if (/^<span[^>]*><sup>[\s\S]*<\/sup><\/span>$|^<sup>[\s\S]*<\/sup>$/i.test(html.trim())) {
             cc.font.superscript = true;
           }
         }),
@@ -256,6 +272,16 @@ describe('Milestone 5 — Word Add-in Bridge & UI Journeys', () => {
       true,
     );
     expect(citationCcs.some((cc) => cc.html.includes('Hanahan &amp; Weinberg, 2011'))).toBe(true);
+    // Verify exact manuscript font (Times New Roman 12pt #000000) is preserved across conversion and all style switches!
+    expect(
+      citationCcs.every(
+        (cc) =>
+          cc.font.name === 'Times New Roman' &&
+          cc.font.size === 12 &&
+          cc.font.color === '#000000' &&
+          cc.html.includes('font-family: "Times New Roman"'),
+      ),
+    ).toBe(true);
   });
 
   it('WordAddinApp completes full UUID workflow: scan, disambiguate & batch-approve collision, convert, and switch style to IEEE', async () => {

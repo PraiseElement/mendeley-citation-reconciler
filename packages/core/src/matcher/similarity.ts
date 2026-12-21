@@ -139,8 +139,15 @@ export function surnameSimilarity(extractedSurname: string, refName: CslName): n
   const fullSurname = getReferenceFullSurname(refName);
   const familyOnly = refName.family ?? '';
   const literal = refName.literal ?? '';
+  const givenPlusFamily = [refName.given?.trim() ?? '', fullSurname]
+    .filter((s) => s.length > 0)
+    .join(' ');
 
-  const candidates = [fullSurname, familyOnly, literal]
+  const rawCandidateList = normQuery.includes(' ')
+    ? [literal, givenPlusFamily, fullSurname, familyOnly]
+    : [fullSurname, familyOnly, literal];
+
+  const candidates = rawCandidateList
     .map(foldAndNormalize)
     .filter((s) => s.length > 0);
 

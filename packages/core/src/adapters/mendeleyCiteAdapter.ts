@@ -22,6 +22,7 @@ import {
 import {
   buildBibliographyParagraph,
   buildFormattedRuns,
+  clearCslCharacterFlagsFromSdtPr,
   createWordEl,
   type AdapterEligibility,
   type AdapterFinalizeContext,
@@ -202,6 +203,10 @@ export class MendeleyCiteAdapter implements CitationAdapter {
     docPartEl.setAttribute('w:val', 'DefaultPlaceholder_-1854013440');
     placeholderEl.appendChild(docPartEl);
     sdtPr.appendChild(placeholderEl);
+    if (templateRPr) {
+      sdtPr.appendChild(templateRPr.cloneNode(true));
+      clearCslCharacterFlagsFromSdtPr(sdtPr);
+    }
     sdtEl.appendChild(sdtPr);
 
     const sdtContent = createWordEl(doc, 'sdtContent');
@@ -226,9 +231,14 @@ export class MendeleyCiteAdapter implements CitationAdapter {
     doc: XmlDocument,
     entries: RichTextSegment[][],
     sdtId: number,
+    templateRPr: XmlElement | null = null,
   ): XmlElement {
     const sdtEl = createWordEl(doc, 'sdt');
     const sdtPr = createWordEl(doc, 'sdtPr');
+    if (templateRPr) {
+      sdtPr.appendChild(templateRPr.cloneNode(true));
+      clearCslCharacterFlagsFromSdtPr(sdtPr);
+    }
 
     const tagEl = createWordEl(doc, 'tag');
     tagEl.setAttribute('w:val', MENDELEY_BIBLIOGRAPHY_TAG);
@@ -247,7 +257,7 @@ export class MendeleyCiteAdapter implements CitationAdapter {
 
     const sdtContent = createWordEl(doc, 'sdtContent');
     for (const entrySegments of entries) {
-      sdtContent.appendChild(buildBibliographyParagraph(doc, entrySegments));
+      sdtContent.appendChild(buildBibliographyParagraph(doc, entrySegments, 480, templateRPr));
     }
     if (entries.length === 0) {
       sdtContent.appendChild(createWordEl(doc, 'p'));

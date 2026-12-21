@@ -1,4 +1,5 @@
 import { overlapsProtectedRange, type IndexedParagraph, type LoadedDocxManuscript } from '../docx/index.js';
+import { isInstitutionalAuthorName } from '../schema/index.js';
 import {
   enrichCitationItemWithBibliography,
   mineManuscriptBibliography,
@@ -100,24 +101,193 @@ const NON_AUTHOR_STOPWORDS = new Set([
 ]);
 
 const PARTICLE_PATTERN =
-  '(?:(?:van\\s+der|van\\s+den|van\\s+de|von\\s+der|von\\s+dem|de\\s+la|de\\s+las|de\\s+los|van|von|Vander|de|del|della|di|du|da|dos|das|la|le|St\\.?)\\s+)?';
+  '(?:(?:[Vv]an\\s+der|[Vv]an\\s+den|[Vv]an\\s+de|[Vv]on\\s+der|[Vv]on\\s+dem|[Dd]e\\s+la|[Dd]e\\s+las|[Dd]e\\s+los|[Vv]an|[Vv]on|[Vv]ander|[Dd]e|[Dd]el|[Dd]ella|[Dd]i|[Dd]u|[Dd]a|[Dd]os|[Dd]as|[Ll]a|[Ll]e|[Ss]t\\.?)\\s+|[Aa]l-|[Dd][\'’])?';
 
-const SURNAME_ATOM = `${PARTICLE_PATTERN}[\\p{L}][\\p{L}'’\\-]*(?:-[\\p{L}]+)*`;
+const SURNAME_ATOM = `${PARTICLE_PATTERN}\\p{Lu}[\\p{L}'’\\-]*(?:-[\\p{L}]+)*`;
 
-const AUTHOR_GROUP_SOURCE = `(?:${SURNAME_ATOM})(?:\\s+et\\s+al\\.?|(?:,\\s+${SURNAME_ATOM})*(?:,?\\s+(?:&|and)\\s+${SURNAME_ATOM})(?:,?\\s+et\\s+al\\.?)?)?`;
+const AUTHOR_GROUP_SOURCE = `(?:${SURNAME_ATOM})(?:,?\\s+[Ee]t\\s+[Aa]l\\.?|(?:,\\s+${SURNAME_ATOM})*(?:,?\\s+(?:&|[Aa]nd)\\s+${SURNAME_ATOM})(?:,?\\s+[Ee]t\\s+[Aa]l\\.?)?)?`;
 
 const YEAR_LIST_SOURCE =
   '(1[89]\\d{2}|20\\d{2}|2100)([a-f])?(?:\\s*,\\s*(?:1[89]\\d{2}|20\\d{2}|2100)[a-f]?)*';
 
+const LOCATOR_TAIL_SOURCE =
+  '(?:\\s*[,:]\\s*(?:[Pp][Pp]?\\.?|[Pp]ages?|[Cc]haps?\\.?|[Cc]hapters?|[Ff]igs?\\.?|[Ff]igures?|[Ss]ecs?\\.?|[Ss]ections?)?\\s*\\d+(?:\\s*[–\\-]\\s*\\d+)?)';
+
 const PAREN_SEGMENT_REGEX = new RegExp(
-  `^(${AUTHOR_GROUP_SOURCE})\\s*(?:,\\s*|\\s+)(${YEAR_LIST_SOURCE})((?:\\s*[,:]\\s*(?:pp?\\.?|pages?|chaps?\\.?|chapters?|figs?\\.?|figures?|secs?\\.?|sections?)?\\s*\\d+(?:\\s*[–\\-]\\s*\\d+)?))?$`,
-  'iu',
+  `^(${AUTHOR_GROUP_SOURCE})\\s*(?:,\\s*|\\s+)(${YEAR_LIST_SOURCE})(${LOCATOR_TAIL_SOURCE})?$`,
+  'u',
+);
+
+const ORG_OR_TITLE_PAREN_REGEX = new RegExp(
+  `^([“"‘']?[\\p{Lu}][\\p{L}\\p{N}.'’\\-&/]*(?:\\s+[\\p{L}\\p{N}.'’\\-&/]+){0,8}[”"’']?)\\s*,\\s*(${YEAR_LIST_SOURCE})(${LOCATOR_TAIL_SOURCE})?$`,
+  'u',
 );
 
 const NARRATIVE_REGEX = new RegExp(
-  `(?<![\\p{L}\\d])(${AUTHOR_GROUP_SOURCE})(['’]s)?\\s*\\((${YEAR_LIST_SOURCE})((?:\\s*[,:]\\s*(?:pp?\\.?|pages?|chaps?\\.?|chapters?|figs?\\.?|figures?|secs?\\.?|sections?)?\\s*\\d+(?:\\s*[–\\-]\\s*\\d+)?))?\\)`,
-  'giu',
+  `(?<![\\p{L}\\d])(${AUTHOR_GROUP_SOURCE})(['’]s)?\\s*\\((${YEAR_LIST_SOURCE})(${LOCATOR_TAIL_SOURCE})?\\)`,
+  'gu',
 );
+
+const INSTITUTIONAL_NARRATIVE_REGEX = new RegExp(
+  `(?<![\\p{L}\\d])([\\p{Lu}][\\p{L}\\p{N}.'’\\-&]*(?:\\s+(?:of|for|and|&|in|on|to|the|[\\p{Lu}][\\p{L}\\p{N}.'’\\-&]*)){1,7})(['’]s)?\\s*\\((${YEAR_LIST_SOURCE})(${LOCATOR_TAIL_SOURCE})?\\)`,
+  'gu',
+);
+
+const ORG_CONNECTOR_WORDS = new Set([
+  'of',
+  'for',
+  'and',
+  '&',
+  'in',
+  'on',
+  'to',
+  'the',
+  'at',
+  'by',
+  'with',
+  'from',
+  'into',
+  'de',
+  'la',
+  'du',
+  'des',
+  'del',
+  'van',
+  'von',
+  'und',
+  'für',
+]);
+
+const NARRATIVE_LEADING_PROSE_WORDS = new Set([
+  ...NON_AUTHOR_STOPWORDS,
+  'a',
+  'an',
+  'as',
+  'if',
+  'or',
+  'nor',
+  'but',
+  'yet',
+  'so',
+  'for',
+  'with',
+  'within',
+  'without',
+  'under',
+  'over',
+  'across',
+  'through',
+  'throughout',
+  'beyond',
+  'despite',
+  'unlike',
+  'whereas',
+  'while',
+  'although',
+  'though',
+  'because',
+  'when',
+  'where',
+  'however',
+  'moreover',
+  'furthermore',
+  'therefore',
+  'thus',
+  'hence',
+  'meanwhile',
+  'similarly',
+  'conversely',
+  'notably',
+  'specifically',
+  'importantly',
+  'crucially',
+  'indeed',
+  'instead',
+  'overall',
+  'finally',
+  'first',
+  'second',
+  'third',
+  'traditionally',
+  'historically',
+  'recently',
+  'previously',
+  'currently',
+  'following',
+  'applying',
+  'using',
+  'building',
+  'drawing',
+  'based',
+  'according',
+  'compared',
+  'coupled',
+  'paired',
+  'aligned',
+  'guided',
+  'informed',
+  'supported',
+  'driven',
+  'enabled',
+  'powered',
+  'see',
+  'cf',
+  'per',
+  'via',
+  'both',
+  'each',
+  'every',
+  'all',
+  'some',
+  'many',
+  'most',
+  'several',
+  'various',
+  'other',
+  'such',
+]);
+
+function validateOrgOrTitleClause(rawClause: string): string | null {
+  const stripped = rawClause
+    .trim()
+    .replace(/^[“"‘']+|[”"’']+$/g, '')
+    .replace(/[,;\s]+$/, '')
+    .trim();
+  if (!stripped || /[=<>]/.test(stripped)) return null;
+
+  const words = stripped.split(/\s+/);
+  if (words.length < 1 || words.length > 9) return null;
+
+  const firstClean = words[0]!.toLowerCase().replace(/\.$/, '');
+  if (
+    NON_AUTHOR_STOPWORDS.has(firstClean) ||
+    /^q[1-4]$/i.test(firstClean) ||
+    /^(?:stage|step|tier|level|part|item|box|goal|aim|task|wave|round|cycle|year|fiscal|fy|annex|schedule|clause|article|rule)$/i.test(
+      firstClean,
+    )
+  ) {
+    return null;
+  }
+
+  // Must start with an uppercase letter and contain at least one word with >= 2 letters
+  if (!/^\p{Lu}/u.test(words[0]!) || !words.some((w) => /[\p{L}]{2,}/u.test(w))) {
+    return null;
+  }
+
+  const firstAlphaLen = (words[0]!.match(/\p{L}/gu) ?? []).length;
+
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i]!;
+    const lower = w.toLowerCase().replace(/[.,:;]+$/, '');
+    if (i > 0 && ORG_CONNECTOR_WORDS.has(lower)) continue;
+    if (/^\p{Lu}/u.test(w)) continue;
+    // Allow version/numeric token after a substantial capitalized title word (e.g. "Logistics 4.0")
+    if (i > 0 && firstAlphaLen >= 4 && /^\d+(?:\.\d+)?$/.test(w)) continue;
+    return null;
+  }
+
+  return stripped;
+}
 
 function parseLocator(rawLocator?: string): { locatorLabel?: string; locator?: string } {
   if (!rawLocator) return {};
@@ -243,30 +413,54 @@ function parseParentheticalSegment(segment: string): ExtractedCitationItem[] | n
   }
 
   const m = remaining.match(PAREN_SEGMENT_REGEX);
-  if (!m) return null;
+  if (m) {
+    const rawAuthors = m[1] ?? '';
+    const rawYears = m[2] ?? '';
+    const rawLocator = m[5];
 
-  const rawAuthors = m[1] ?? '';
-  const rawYears = m[2] ?? '';
-  const rawLocator = m[5];
+    const parsedAuthors = parseAuthorClause(rawAuthors);
+    if (parsedAuthors) {
+      const years = parseYearsList(rawYears);
+      if (years.length > 0) {
+        const { locatorLabel, locator } = parseLocator(rawLocator);
+        return years.map(({ year, yearSuffix }, idx) => ({
+          rawItemText: remaining,
+          firstAuthorSurname: parsedAuthors.firstAuthorSurname,
+          coAuthorSurnames: parsedAuthors.coAuthorSurnames,
+          hasEtAl: parsedAuthors.hasEtAl,
+          year,
+          yearSuffix,
+          prefix: idx === 0 ? prefix : undefined,
+          locatorLabel: idx === years.length - 1 ? locatorLabel : undefined,
+          locator: idx === years.length - 1 ? locator : undefined,
+        }));
+      }
+    }
+  }
 
-  const parsedAuthors = parseAuthorClause(rawAuthors);
-  if (!parsedAuthors) return null;
+  // Fallback for multi-word institutional / organizational / title-cited parenthetical segments
+  // such as "(European Commission, 2011)", "(Community Pharmacy England, 2026)", or "(Logistics 4.0, 2022)"
+  const orgMatch = remaining.match(ORG_OR_TITLE_PAREN_REGEX);
+  if (!orgMatch) return null;
 
-  const years = parseYearsList(rawYears);
-  if (years.length === 0) return null;
+  const validOrgOrTitle = validateOrgOrTitleClause(orgMatch[1] ?? '');
+  if (!validOrgOrTitle) return null;
 
-  const { locatorLabel, locator } = parseLocator(rawLocator);
+  const orgYears = parseYearsList(orgMatch[2] ?? '');
+  if (orgYears.length === 0) return null;
 
-  return years.map(({ year, yearSuffix }, idx) => ({
+  const { locatorLabel, locator } = parseLocator(orgMatch[5]);
+
+  return orgYears.map(({ year, yearSuffix }, idx) => ({
     rawItemText: remaining,
-    firstAuthorSurname: parsedAuthors.firstAuthorSurname,
-    coAuthorSurnames: parsedAuthors.coAuthorSurnames,
-    hasEtAl: parsedAuthors.hasEtAl,
+    firstAuthorSurname: validOrgOrTitle,
+    coAuthorSurnames: [],
+    hasEtAl: false,
     year,
     yearSuffix,
     prefix: idx === 0 ? prefix : undefined,
-    locatorLabel: idx === years.length - 1 ? locatorLabel : undefined,
-    locator: idx === years.length - 1 ? locator : undefined,
+    locatorLabel: idx === orgYears.length - 1 ? locatorLabel : undefined,
+    locator: idx === orgYears.length - 1 ? locator : undefined,
   }));
 }
 
@@ -390,18 +584,124 @@ function extractFromParagraph(
     });
   }
 
-  // 2. Narrative citations: "Jumper et al. (2021)", "Trott and Olson's (2010)"
-  NARRATIVE_REGEX.lastIndex = 0;
-  for (const m of text.matchAll(NARRATIVE_REGEX)) {
+  // 2a. Multi-word institutional / corporate narrative citations (e.g. "European Commission (2013)",
+  // "Community Pharmacy England (2026)", "NHS England (2023)", "World Health Organization (2022)")
+  const knownBibMultiWordOrgs = new Set(
+    minedBibliography
+      .map((e) => normalizeSurnameForKey(e.firstAuthorSurname))
+      .filter((s) => s.includes(' ')),
+  );
+
+  INSTITUTIONAL_NARRATIVE_REGEX.lastIndex = 0;
+  for (const m of text.matchAll(INSTITUTIONAL_NARRATIVE_REGEX)) {
     const fullMatch = m[0];
     const matchStart = m.index ?? -1;
     if (matchStart < 0) continue;
     const matchEnd = matchStart + fullMatch.length;
 
-    const rawAuthors = m[1] ?? '';
+    const rawPhrase = m[1] ?? '';
     const possessive = m[2];
     const rawYears = m[3] ?? '';
     const rawLocator = m[6];
+
+    // Strip any leading sentence/clause starter words (e.g. "Applying", "Under", "Following", "The")
+    const tokenMatches = Array.from(rawPhrase.matchAll(/\S+/g));
+    let firstValidTokenIdx = 0;
+    while (firstValidTokenIdx < tokenMatches.length) {
+      const tok = tokenMatches[firstValidTokenIdx]![0]
+        .toLowerCase()
+        .replace(/^[“"‘']+|[”"’'.,:;]+$/g, '');
+      if (NARRATIVE_LEADING_PROSE_WORDS.has(tok) || ORG_CONNECTOR_WORDS.has(tok)) {
+        firstValidTokenIdx += 1;
+      } else {
+        break;
+      }
+    }
+
+    if (tokenMatches.length - firstValidTokenIdx < 2) continue;
+    const trimOffsetInPhrase = tokenMatches[firstValidTokenIdx]!.index ?? 0;
+    const candidateOrg = rawPhrase.slice(trimOffsetInPhrase).trim();
+    if (!candidateOrg) continue;
+
+    const isKnownOrg =
+      isInstitutionalAuthorName(candidateOrg) ||
+      knownBibMultiWordOrgs.has(normalizeSurnameForKey(candidateOrg));
+    if (!isKnownOrg) continue;
+
+    const years = parseYearsList(rawYears);
+    if (years.length === 0) continue;
+
+    const effectiveMatchStart = matchStart + trimOffsetInPhrase;
+    let targetStart = effectiveMatchStart;
+    const targetEnd = matchEnd;
+    let mode: 'narrative' | 'suppress-author' = 'narrative';
+    if (possessive) {
+      const parenRel = text.slice(effectiveMatchStart, matchEnd).indexOf('(');
+      if (parenRel !== -1) {
+        targetStart = effectiveMatchStart + parenRel;
+        mode = 'suppress-author';
+      }
+    }
+
+    if (overlapsProtectedRange(para, effectiveMatchStart, targetEnd)) continue;
+    if (overlapsAny(claimedSpans, targetStart, targetEnd)) continue;
+
+    const { locatorLabel, locator } = parseLocator(rawLocator);
+    const spanText = text.slice(targetStart, targetEnd);
+    const items: ExtractedCitationItem[] = years.map(({ year, yearSuffix }, idx) => ({
+      rawItemText: spanText,
+      firstAuthorSurname: candidateOrg,
+      coAuthorSurnames: [],
+      hasEtAl: false,
+      year,
+      yearSuffix,
+      locatorLabel: idx === years.length - 1 ? locatorLabel : undefined,
+      locator: idx === years.length - 1 ? locator : undefined,
+    }));
+
+    for (const item of items) {
+      enrichCitationItemWithBibliography(item, minedBibliography);
+    }
+
+    claimedSpans.push({ start: targetStart, end: targetEnd });
+    occurrences.push({
+      occurrenceId: '',
+      paragraphIndex: para.paragraphIndex,
+      xmlPart: para.xmlPart,
+      containerKind: para.containerKind,
+      startOffset: targetStart,
+      endOffset: targetEnd,
+      rawText: spanText,
+      contextSnippet: buildContextSnippet(text, targetStart, targetEnd),
+      mode,
+      items,
+      dedupGroupKey: buildDedupGroupKey(items),
+    });
+  }
+
+  // 2b. Personal narrative citations: "Jumper et al. (2021)", "Trott and Olson's (2010)"
+  NARRATIVE_REGEX.lastIndex = 0;
+  for (const m of text.matchAll(NARRATIVE_REGEX)) {
+    const fullMatch = m[0];
+    let matchStart = m.index ?? -1;
+    if (matchStart < 0) continue;
+    const matchEnd = matchStart + fullMatch.length;
+
+    let rawAuthors = m[1] ?? '';
+    const possessive = m[2];
+    const rawYears = m[3] ?? '';
+    const rawLocator = m[6];
+
+    // Strip any capitalized sentence-initial discourse adverb before a comma
+    // (e.g. "However, Smith and Jones (2020)" -> "Smith and Jones (2020)")
+    while (rawAuthors.includes(',')) {
+      const leadCommaMatch = rawAuthors.match(/^([^,]+),\s+/);
+      if (!leadCommaMatch?.[1]) break;
+      const leadWord = leadCommaMatch[1].trim().toLowerCase().replace(/\.$/, '');
+      if (!NARRATIVE_LEADING_PROSE_WORDS.has(leadWord)) break;
+      rawAuthors = rawAuthors.slice(leadCommaMatch[0].length);
+      matchStart += leadCommaMatch[0].length;
+    }
 
     const parsedAuthors = parseAuthorClause(rawAuthors);
     if (!parsedAuthors) continue;

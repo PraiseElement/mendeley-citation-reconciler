@@ -110,6 +110,7 @@ export interface CitationAdapter {
     doc: XmlDocument,
     entries: RichTextSegment[][],
     sdtId: number,
+    templateRPr?: XmlElement | null,
   ): XmlElement;
   finalizePackage?(zip: JSZip, context: AdapterFinalizeContext): Promise<void>;
 }
@@ -206,12 +207,14 @@ export function buildFormattedRuns(
 }
 
 /**
- * Build a hanging-indent bibliography `<w:p>` paragraph element from RichTextSegments.
+ * Build a hanging-indent bibliography `<w:p>` paragraph element from RichTextSegments,
+ * preserving the manuscript's base font family, size, and color when `templateRPr` is provided.
  */
 export function buildBibliographyParagraph(
   doc: XmlDocument,
   segments: RichTextSegment[],
   hangingTwips = 480,
+  templateRPr: XmlElement | null = null,
 ): XmlElement {
   const pEl = createWordEl(doc, 'p');
   const pPr = createWordEl(doc, 'pPr');
@@ -221,7 +224,7 @@ export function buildBibliographyParagraph(
   pPr.appendChild(ind);
   pEl.appendChild(pPr);
 
-  for (const run of buildFormattedRuns(doc, segments, null)) {
+  for (const run of buildFormattedRuns(doc, segments, templateRPr)) {
     pEl.appendChild(run);
   }
   return pEl;

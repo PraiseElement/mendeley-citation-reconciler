@@ -64,6 +64,82 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+interface WordFontSnapshot {
+  name?: string;
+  size?: number;
+  color?: string;
+}
+
+function readWordFontSnapshot(
+  primary?: { name?: unknown; size?: unknown; color?: unknown } | null,
+  fallback?: WordFontSnapshot | null,
+): WordFontSnapshot {
+  const name =
+    typeof primary?.name === 'string' && primary.name.trim().length > 0
+      ? primary.name.trim()
+      : fallback?.name;
+  const size =
+    typeof primary?.size === 'number' && Number.isFinite(primary.size) && primary.size > 0
+      ? primary.size
+      : fallback?.size;
+  const color =
+    typeof primary?.color === 'string' && primary.color.trim().length > 0
+      ? primary.color.trim()
+      : fallback?.color;
+  return { name, size, color };
+}
+
+/**
+ * Wrap HTML inserted via Word's `insertHtml(..., replace)` with explicit inline CSS
+ * matching the surrounding Word range/paragraph font so Word never resets converted
+ * citations to its default HTML font (e.g. Calibri / Aptos 10pt instead of Times New Roman 12pt).
+ */
+export function wrapHtmlWithWordFont(innerHtml: string, font?: WordFontSnapshot): string {
+  if (!font) return innerHtml;
+  const rules: string[] = [];
+  if (font.name) {
+    const escapedFont = font.name.replace(/"/g, "'");
+    rules.push(`font-family: "${escapedFont}"`);
+  }
+  if (typeof font.size === 'number' && Number.isFinite(font.size) && font.size > 0) {
+    rules.push(`font-size: ${font.size}pt`);
+  }
+  if (font.color) {
+    rules.push(`color: ${font.color}`);
+  }
+  if (rules.length === 0) return innerHtml;
+  return `<span style="${rules.join('; ')}">${innerHtml}</span>`;
+}
+
+function applyWordFontToControl(
+  cc: {
+    font?: {
+      name?: string;
+      size?: number;
+      color?: string;
+      superscript?: boolean;
+      subscript?: boolean;
+    };
+  },
+  font: WordFontSnapshot,
+  hasSuperscript: boolean,
+): void {
+  if (!cc.font) return;
+  if (font.name) {
+    cc.font.name = font.name;
+  }
+  if (typeof font.size === 'number' && Number.isFinite(font.size) && font.size > 0) {
+    cc.font.size = font.size;
+  }
+  if (font.color) {
+    cc.font.color = font.color;
+  }
+  if (!hasSuperscript) {
+    cc.font.superscript = false;
+    cc.font.subscript = false;
+  }
+}
+
 export function segmentsToHtml(segments: RichTextSegment[]): string {
   return segments
     .map((seg) => {
@@ -583,6 +659,11 @@ export class OfficeJsWordBridge implements WordHostAdapter {
           liveExtracted.occurrences,
         );
         if (params.decisions.length > 0 && reanchored.decisions.length === 0) {
+          if (currentManuscript.existingSmartCitationCount > 0) {
+            throw new Error(
+              'These approved citations have already been converted into smart citations in your document. Use Citation Style below to change formats, or click Rescan Document to scan for new plain-text citations.',
+            );
+          }
           throw new StaleDocumentChecksumError(
             params.expectedSourceSha256,
             currentManuscript.sha256,
@@ -611,9 +692,17 @@ export class OfficeJsWordBridge implements WordHostAdapter {
     await Word.run(async (context) => {
       const paragraphs = context.document.body.paragraphs;
       paragraphs.load('items');
+      const bodyFontObj = (context.document.body as unknown as { font?: { load?: (p: string) => void } })
+        .font;
+      bodyFontObj?.load?.('name,size,color');
       const existingControls = context.document.contentControls;
       existingControls.load('items/tag');
       await context.sync();
+
+      let fallbackBodyFont = readWordFontSnapshot(
+        (context.document.body as unknown as { font?: { name?: unknown; size?: unknown; color?: unknown } })
+          .font,
+      );
 
       const existingTags = new Set(existingControls.items.map((c) => c.tag));
       const newCitationSdts = targetSdts.citations.filter((s) => !existingTags.has(s.tag));
@@ -668,15 +757,32 @@ export class OfficeJsWordBridge implements WordHostAdapter {
         }
         if (!matchedRange) continue;
 
+        // Read the exact surrounding Word font (family, point size, color) BEFORE replacing
+        const rangeFontLoader = (
+          matchedRange as unknown as { font?: { load?: (p: string) => void; name?: unknown; size?: unknown; color?: unknown } }
+        ).font;
+        const paraFontLoader = (
+          targetPara as unknown as { font?: { load?: (p: string) => void; name?: unknown; size?: unknown; color?: unknown } } | undefined
+        )?.font;
+        if (rangeFontLoader?.load || paraFontLoader?.load) {
+          rangeFontLoader?.load?.('name,size,color');
+          paraFontLoader?.load?.('name,size,color');
+          await context.sync();
+        }
+        const paraFont = readWordFontSnapshot(paraFontLoader, fallbackBodyFont);
+        const activeFont = readWordFontSnapshot(rangeFontLoader, paraFont);
+        if (activeFont.name && !fallbackBodyFont.name) {
+          fallbackBodyFont = activeFont;
+        }
+
         const cc = matchedRange.insertContentControl();
         cc.tag = sdt.tag;
         if (sdt.isStandalone) {
           cc.title = result.managedLabel;
         }
-        cc.insertHtml(
-          sdt.html || escapeHtml(entry.renderedText),
-          Word.InsertLocation.replace,
-        );
+        const rawHtml = sdt.html || escapeHtml(entry.renderedText);
+        cc.insertHtml(wrapHtmlWithWordFont(rawHtml, activeFont), Word.InsertLocation.replace);
+        applyWordFontToControl(cc, activeFont, sdt.hasSuperscript);
         await context.sync();
       }
 
@@ -685,13 +791,17 @@ export class OfficeJsWordBridge implements WordHostAdapter {
           (c) =>
             c.tag === MENDELEY_BIBLIOGRAPHY_TAG || c.tag === MCR_STANDALONE_BIBLIOGRAPHY_TAG,
         );
-        const bibHtml = targetSdts.bibliography.html.replace(/\n/g, '<br/>');
+        const bibHtml = wrapHtmlWithWordFont(
+          targetSdts.bibliography.html.replace(/\n/g, '<br/>'),
+          fallbackBodyFont,
+        );
         if (bibCc) {
           bibCc.tag = targetSdts.bibliography.tag;
           if (targetSdts.bibliography.isStandalone) {
             bibCc.title = result.managedLabel;
           }
           bibCc.insertHtml(bibHtml, Word.InsertLocation.replace);
+          applyWordFontToControl(bibCc, fallbackBodyFont, false);
           await context.sync();
         } else {
           const endRange = context.document.body.insertParagraph(
@@ -704,6 +814,7 @@ export class OfficeJsWordBridge implements WordHostAdapter {
             newBibCc.title = result.managedLabel;
           }
           newBibCc.insertHtml(bibHtml, Word.InsertLocation.replace);
+          applyWordFontToControl(newBibCc, fallbackBodyFont, false);
           await context.sync();
         }
       }
@@ -727,6 +838,9 @@ export class OfficeJsWordBridge implements WordHostAdapter {
     await Word.run(async (context) => {
       const controls = context.document.contentControls;
       controls.load('items/tag');
+      const bodyFontObj = (context.document.body as unknown as { font?: { load?: (p: string) => void } })
+        .font;
+      bodyFontObj?.load?.('name,size,color');
       await context.sync();
 
       const citationUpdates: Array<{ cc: Word.ContentControl; updated: ParsedSmartSdtSummary }> = [];
@@ -738,9 +852,9 @@ export class OfficeJsWordBridge implements WordHostAdapter {
           const updated = byCitationId.get(citId);
           if (updated) {
             citationUpdates.push({ cc, updated });
-            // Pass 1: Clear any sticky superscript/subscript/italic/bold on the Word ContentControl
-            // BEFORE replacing HTML so baseline styles (APA, Harvard, Vancouver, IEEE) never inherit
-            // superscript from a previous style (Vancouver-AMA or Nature).
+            // Pass 1: Load each control's current manuscript font (family, size, color) and clear
+            // any sticky superscript/subscript/italic/bold BEFORE replacing HTML.
+            (cc.font as unknown as { load?: (p: string) => void })?.load?.('name,size,color');
             if (cc.font) {
               cc.font.superscript = false;
               cc.font.subscript = false;
@@ -755,6 +869,7 @@ export class OfficeJsWordBridge implements WordHostAdapter {
           (cc.tag === MENDELEY_BIBLIOGRAPHY_TAG || cc.tag === MCR_STANDALONE_BIBLIOGRAPHY_TAG)
         ) {
           bibControls.push(cc);
+          (cc.font as unknown as { load?: (p: string) => void })?.load?.('name,size,color');
           if (cc.font) {
             cc.font.superscript = false;
             cc.font.subscript = false;
@@ -763,25 +878,32 @@ export class OfficeJsWordBridge implements WordHostAdapter {
       }
       await context.sync();
 
-      // Pass 2: Insert newly formatted HTML and re-assert baseline when style has no superscript
+      const fallbackBodyFont = readWordFontSnapshot(
+        (context.document.body as unknown as { font?: { name?: unknown; size?: unknown; color?: unknown } })
+          .font,
+      );
+
+      // Pass 2: Insert newly formatted HTML wrapped in the exact manuscript font and re-apply font + baseline
       for (const { cc, updated } of citationUpdates) {
+        const savedFont = readWordFontSnapshot(
+          cc.font as unknown as { name?: unknown; size?: unknown; color?: unknown },
+          fallbackBodyFont,
+        );
         cc.tag = updated.tag;
-        cc.insertHtml(updated.html, Word.InsertLocation.replace);
-        if (!updated.hasSuperscript && cc.font) {
-          cc.font.superscript = false;
-          cc.font.subscript = false;
-        }
+        cc.insertHtml(wrapHtmlWithWordFont(updated.html, savedFont), Word.InsertLocation.replace);
+        applyWordFontToControl(cc, savedFont, updated.hasSuperscript);
       }
 
       if (updatedSdts.bibliography) {
-        const bibHtml = updatedSdts.bibliography.html.replace(/\n/g, '<br/>');
+        const rawBibHtml = updatedSdts.bibliography.html.replace(/\n/g, '<br/>');
         for (const cc of bibControls) {
+          const savedBibFont = readWordFontSnapshot(
+            cc.font as unknown as { name?: unknown; size?: unknown; color?: unknown },
+            fallbackBodyFont,
+          );
           cc.tag = updatedSdts.bibliography.tag;
-          cc.insertHtml(bibHtml, Word.InsertLocation.replace);
-          if (cc.font) {
-            cc.font.superscript = false;
-            cc.font.subscript = false;
-          }
+          cc.insertHtml(wrapHtmlWithWordFont(rawBibHtml, savedBibFont), Word.InsertLocation.replace);
+          applyWordFontToControl(cc, savedBibFont, false);
         }
       }
       await context.sync();

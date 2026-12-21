@@ -620,7 +620,20 @@ export async function applyReconciledCitationsToDocx(
     }
   }
 
-  // Bibliography handling
+  // Bibliography handling (preserve manuscript font family, size, and color on bibliography runs)
+  const extractFirstParagraphRPr = (pEl?: XmlElement | null): XmlElement | null => {
+    if (!pEl) return null;
+    const firstRun = getDirectChildren(pEl, 'r')[0];
+    const rPr = firstRun ? getDirectChildren(firstRun, 'rPr')[0] : undefined;
+    return rPr ? (rPr.cloneNode(true) as XmlElement) : null;
+  };
+
+  const sampleBodyRPr =
+    paragraphs
+      .filter((p) => p.containerKind === 'body' && p.segments.length > 0)
+      .map((p) => extractFirstParagraphRPr(p.paragraphElement))
+      .find((r) => r !== null) ?? null;
+
   const bibOption = params.bibliographyOption ?? 'replace-plain-text';
   if (bibOption !== 'none' && formatted.bibliographyEntries.length > 0) {
     if (bibliographySdts.length > 0) {
@@ -628,9 +641,11 @@ export async function applyReconciledCitationsToDocx(
       const bibSdt = bibliographySdts[0]!;
       const bibContent = getDirectChildren(bibSdt, 'sdtContent')[0];
       if (bibContent) {
+        const existingBibP = getDirectChildren(bibContent, 'p')[0];
+        const bibRPr = extractFirstParagraphRPr(existingBibP) ?? sampleBodyRPr;
         clearElementChildren(bibContent);
         for (const entrySegments of formatted.bibliographyEntries) {
-          bibContent.appendChild(buildBibliographyParagraph(docXml, entrySegments));
+          bibContent.appendChild(buildBibliographyParagraph(docXml, entrySegments, 480, bibRPr));
         }
       }
     } else if (bibOption === 'replace-plain-text' && bibMining.headingParagraphIndex !== null) {
@@ -639,11 +654,13 @@ export async function applyReconciledCitationsToDocx(
       );
       if (entryIndices.length > 0) {
         const firstEntryPara = paragraphs[entryIndices[0]!]?.paragraphElement;
+        const bibRPr = extractFirstParagraphRPr(firstEntryPara) ?? sampleBodyRPr;
         if (firstEntryPara?.parentNode) {
           const bibSdt = adapter.createBibliographySdt(
             docXml,
             formatted.bibliographyEntries,
             generateDeterministicSdtId(9000),
+            bibRPr,
           );
           firstEntryPara.parentNode.insertBefore(bibSdt, firstEntryPara);
           for (const idx of entryIndices) {
@@ -658,8 +675,12 @@ export async function applyReconciledCitationsToDocx(
 
       const headingP = createWordEl(docXml, 'p');
       const headingR = createWordEl(docXml, 'r');
-      const headingRPr = createWordEl(docXml, 'rPr');
-      headingRPr.appendChild(createWordEl(docXml, 'b'));
+      const headingRPr = sampleBodyRPr
+        ? (sampleBodyRPr.cloneNode(true) as XmlElement)
+        : createWordEl(docXml, 'rPr');
+      if (getDirectChildren(headingRPr, 'b').length === 0) {
+        headingRPr.appendChild(createWordEl(docXml, 'b'));
+      }
       headingR.appendChild(headingRPr);
       const headingT = createWordEl(docXml, 't');
       headingT.textContent = 'References';
@@ -670,6 +691,7 @@ export async function applyReconciledCitationsToDocx(
         docXml,
         formatted.bibliographyEntries,
         generateDeterministicSdtId(9000),
+        sampleBodyRPr,
       );
 
       if (sectPr) {
@@ -823,9 +845,14 @@ export async function switchDocxCitationStyle(
   if (bibliographySdts.length > 0 && formatted.bibliographyEntries.length > 0) {
     const bibContent = getDirectChildren(bibliographySdts[0]!, 'sdtContent')[0];
     if (bibContent) {
+      const firstBibP = getDirectChildren(bibContent, 'p')[0];
+      const firstBibRun = firstBibP ? getDirectChildren(firstBibP, 'r')[0] : undefined;
+      const existingBibRPr = firstBibRun ? (getDirectChildren(firstBibRun, 'rPr')[0] ?? null) : null;
+      const fallbackCitRPr = citationSdts.find((c) => c.templateRPr !== null)?.templateRPr ?? null;
+      const bibRPr = existingBibRPr ?? fallbackCitRPr;
       clearElementChildren(bibContent);
       for (const entrySegments of formatted.bibliographyEntries) {
-        bibContent.appendChild(buildBibliographyParagraph(docXml, entrySegments));
+        bibContent.appendChild(buildBibliographyParagraph(docXml, entrySegments, 480, bibRPr));
       }
       updatedBibliography = true;
     }

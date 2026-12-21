@@ -203,15 +203,18 @@ export function WordAddinApp({
     ref: CanonicalReference,
   ) => {
     setDecisions((prev) => selectCandidateForItem(prev, occurrenceId, itemIndex, ref));
+    setLastConvertResult(null);
   };
 
   const handleSetAction = (occurrenceId: string, action: 'approve' | 'skip') => {
     setDecisions((prev) => setOccurrenceAction(prev, occurrenceId, action));
+    setLastConvertResult(null);
   };
 
   const handleBatchApproveGroup = (occurrenceId: string) => {
     const outcome = batchApproveByDedupGroup(results, decisions, occurrenceId);
     setDecisions(outcome.decisions);
+    setLastConvertResult(null);
     notify(
       `Applied selected match to ${outcome.affectedOccurrenceIds.length} identical occurrences (paragraphs ${outcome.affectedParagraphNumbers.join(', ')}).`,
       'success',
