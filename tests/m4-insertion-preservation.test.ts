@@ -226,14 +226,21 @@ ER  -
     const amaWebExt = await amaZip.file('word/webextensions/webextension1.xml')!.async('string');
     expect(amaWebExt).toContain('https://www.zotero.org/styles/vancouver-ama');
 
-    // 3. Vancouver-AMA -> IEEE
+    // 3. Vancouver-AMA -> IEEE (must clear superscript completely)
     const ieeeRes = await switchDocxCitationStyle(amaRes.updatedBytes, 'ieee');
+    const ieeeZip = await JSZip.loadAsync(ieeeRes.updatedBytes);
+    const ieeeDocXml = await ieeeZip.file('word/document.xml')!.async('string');
+    expect(ieeeDocXml).not.toContain('w:vertAlign w:val="superscript"');
     const ieeeInspected = await inspectDocxBuffer(ieeeRes.updatedBytes, 'real-ieee.docx');
     expect(ieeeInspected.sdts[0]?.innerText).toContain('[1]');
     expect(ieeeInspected.sdts[0]?.innerText).toContain('[2]');
 
-    // 4. IEEE -> Harvard
+    // 4. IEEE -> Harvard (must have zero superscript)
     const harvardRes = await switchDocxCitationStyle(ieeeRes.updatedBytes, 'harvard');
+    const harvardZip = await JSZip.loadAsync(harvardRes.updatedBytes);
+    expect(await harvardZip.file('word/document.xml')!.async('string')).not.toContain(
+      'w:vertAlign w:val="superscript"',
+    );
     const harvardInspected = await inspectDocxBuffer(harvardRes.updatedBytes, 'real-harvard.docx');
     expect(harvardInspected.sdts[0]?.innerText).toContain('and');
     expect(harvardInspected.sdts[0]?.innerText).toContain('2011');
@@ -245,8 +252,12 @@ ER  -
       'w:vertAlign w:val="superscript"',
     );
 
-    // 6. Nature -> back to APA (round-trip UUID invariance)
+    // 6. Nature -> back to APA (round-trip UUID invariance + zero residual superscript!)
     const backToApaRes = await switchDocxCitationStyle(natureRes.updatedBytes, 'apa');
+    const backToApaZip = await JSZip.loadAsync(backToApaRes.updatedBytes);
+    expect(await backToApaZip.file('word/document.xml')!.async('string')).not.toContain(
+      'w:vertAlign w:val="superscript"',
+    );
     const backInspected = await inspectDocxBuffer(backToApaRes.updatedBytes, 'real-back-apa.docx');
     expect(backInspected.sdts[0]?.innerText).toContain('Hanahan & Weinberg, 2011');
     expect(backInspected.sdts[0]?.innerText).toContain('Vander Heiden et al., 2009');

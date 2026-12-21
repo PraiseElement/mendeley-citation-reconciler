@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import {
   buildBibliographyParagraph,
   buildFormattedRuns,
+  clearCslCharacterFlagsFromSdtPr,
   createWordEl,
   CslStandaloneAdapter,
   decodeMcrStandaloneCitationTag,
@@ -266,11 +267,38 @@ function clearElementChildren(el: XmlElement): void {
   }
 }
 
-function extractNarrativeAuthorPrefix(rawText: string, mode: string): string | undefined {
+function extractNarrativeAuthorPrefix(
+  rawText: string,
+  mode: string,
+  items?: FormatClusterInput['items'],
+): string | undefined {
   if (mode !== 'narrative') return undefined;
-  const idx = rawText.indexOf('(');
-  if (idx <= 0) return undefined;
-  return rawText.slice(0, idx).trim();
+  const trimmed = rawText.trim();
+  const bracketIdx = trimmed.search(/[(\[]/);
+  if (bracketIdx > 0) {
+    return trimmed.slice(0, bracketIdx).trim();
+  }
+  const strippedTrailingNums = trimmed.replace(/\s+\d+(?:[\s,–\-]+\d+)*$/, '').trim();
+  if (
+    strippedTrailingNums &&
+    strippedTrailingNums !== trimmed &&
+    /\p{L}/u.test(strippedTrailingNums)
+  ) {
+    return strippedTrailingNums;
+  }
+  const authors = items?.[0]?.csl.author;
+  if (authors && authors.length > 0) {
+    const first = authors[0]?.family ?? authors[0]?.literal;
+    if (first) {
+      if (authors.length === 1) return first;
+      if (authors.length === 2) {
+        const second = authors[1]?.family ?? authors[1]?.literal;
+        return second ? `${first} & ${second}` : first;
+      }
+      return `${first} et al.`;
+    }
+  }
+  return undefined;
 }
 
 function toCanonicalStub(csl: FormatClusterInput['items'][number]['csl'], kind: 'mendeley' | 'mcr-standalone'): CanonicalReference {
@@ -472,6 +500,7 @@ export async function applyReconciledCitationsToDocx(
     const fmt = formatted.clusters.get(entry.citationId);
     const ref = entry.existingRef;
     if (fmt) {
+      clearCslCharacterFlagsFromSdtPr(ref.sdtPr);
       clearElementChildren(ref.sdtContent);
       for (const run of buildFormattedRuns(docXml, fmt.segments, ref.templateRPr)) {
         ref.sdtContent.appendChild(run);
@@ -746,7 +775,7 @@ export async function switchDocxCitationStyle(
     return {
       citationId: ref.citationId,
       mode: ref.mode,
-      narrativeAuthorPrefix: extractNarrativeAuthorPrefix(rawVisible, ref.mode),
+      narrativeAuthorPrefix: extractNarrativeAuthorPrefix(rawVisible, ref.mode, ref.items),
       items: ref.items,
     };
   });
@@ -764,6 +793,7 @@ export async function switchDocxCitationStyle(
     const fmt = formatted.clusters.get(ref.citationId);
     if (!fmt) continue;
 
+    clearCslCharacterFlagsFromSdtPr(ref.sdtPr);
     clearElementChildren(ref.sdtContent);
     for (const run of buildFormattedRuns(docXml, fmt.segments, ref.templateRPr)) {
       ref.sdtContent.appendChild(run);

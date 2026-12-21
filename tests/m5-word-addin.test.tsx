@@ -31,6 +31,12 @@ interface MockContentControl {
   tag: string;
   title: string;
   html: string;
+  font: {
+    superscript: boolean;
+    subscript: boolean;
+    italic: boolean;
+    bold: boolean;
+  };
   insertHtml: ReturnType<typeof vi.fn>;
 }
 
@@ -93,8 +99,18 @@ function installOfficeAndWordMocks(initialDocxBytes: Uint8Array) {
         tag: '',
         title: '',
         html: '',
+        font: {
+          superscript: false,
+          subscript: false,
+          italic: false,
+          bold: false,
+        },
         insertHtml: vi.fn((html: string) => {
           cc.html = html;
+          // Simulate Word's sticky superscript when an entire control is replaced with <sup>...</sup>
+          if (/^<sup>[\s\S]*<\/sup>$/i.test(html.trim())) {
+            cc.font.superscript = true;
+          }
         }),
       };
       contentControls.push(cc);
@@ -210,10 +226,36 @@ describe('Milestone 5 — Word Add-in Bridge & UI Journeys', () => {
     ).toBe(true);
 
     mocks.setBytes(convertRes.reconciledBytes);
-    const switchRes = await bridge.switchCitationStyle('vancouver-ama', 'en-US');
-    expect(switchRes.styleId).toBe('vancouver-ama');
-    expect(switchRes.updatedCitationCount).toBeGreaterThanOrEqual(approved.length);
-    expect(mocks.contentControls.some((cc) => /<sup>|1/.test(cc.html))).toBe(true);
+    const amaSwitch = await bridge.switchCitationStyle('vancouver-ama', 'en-US');
+    expect(amaSwitch.styleId).toBe('vancouver-ama');
+    expect(amaSwitch.updatedCitationCount).toBeGreaterThanOrEqual(approved.length);
+    expect(mocks.contentControls.some((cc) => /<sup>/.test(cc.html))).toBe(true);
+
+    // Vancouver-AMA (superscript) -> IEEE (baseline [1]) -> Nature (superscript) -> back to APA (baseline)
+    mocks.setBytes(amaSwitch.updatedBytes);
+    const ieeeSwitch = await bridge.switchCitationStyle('ieee', 'en-US');
+    expect(
+      mocks.contentControls
+        .filter((cc) => cc.tag.startsWith(MENDELEY_CITATION_TAG_PREFIX))
+        .every((cc) => !cc.html.includes('<sup>') && cc.font.superscript === false),
+    ).toBe(true);
+    // Narrative citation keeps its author prefix across Vancouver-AMA -> IEEE
+    expect(mocks.contentControls.some((cc) => /Jumper et al\.\s*\[2\]/.test(cc.html))).toBe(true);
+
+    mocks.setBytes(ieeeSwitch.updatedBytes);
+    const natureSwitch = await bridge.switchCitationStyle('nature', 'en-US');
+    expect(mocks.contentControls.some((cc) => /<sup>/.test(cc.html))).toBe(true);
+
+    mocks.setBytes(natureSwitch.updatedBytes);
+    const apaSwitch = await bridge.switchCitationStyle('apa', 'en-US');
+    expect(apaSwitch.styleId).toBe('apa');
+    const citationCcs = mocks.contentControls.filter((cc) =>
+      cc.tag.startsWith(MENDELEY_CITATION_TAG_PREFIX),
+    );
+    expect(citationCcs.every((cc) => !cc.html.includes('<sup>') && cc.font.superscript === false)).toBe(
+      true,
+    );
+    expect(citationCcs.some((cc) => cc.html.includes('Hanahan &amp; Weinberg, 2011'))).toBe(true);
   });
 
   it('WordAddinApp completes full UUID workflow: scan, disambiguate & batch-approve collision, convert, and switch style to IEEE', async () => {

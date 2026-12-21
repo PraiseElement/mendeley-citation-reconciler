@@ -92,10 +92,15 @@ interface ParsedSmartSdtSummary {
   kind: 'citation' | 'bibliography';
   html: string;
   plainText: string;
+  hasSuperscript: boolean;
   isStandalone: boolean;
 }
 
-function extractSdtRichHtml(sdtContent: XmlElement): { html: string; plainText: string } {
+function extractSdtRichHtml(sdtContent: XmlElement): {
+  html: string;
+  plainText: string;
+  hasSuperscript: boolean;
+} {
   const segments: RichTextSegment[] = [];
 
   function walkRuns(node: XmlNode): void {
@@ -136,7 +141,8 @@ function extractSdtRichHtml(sdtContent: XmlElement): { html: string; plainText: 
   walkRuns(sdtContent);
   const html = segmentsToHtml(segments);
   const plainText = segments.map((s) => s.text).join('');
-  return { html, plainText };
+  const hasSuperscript = segments.some((s) => Boolean(s.superscript));
+  return { html, plainText, hasSuperscript };
 }
 
 async function extractSmartSdtsFromDocx(bytes: Uint8Array): Promise<{
@@ -166,13 +172,14 @@ async function extractSmartSdtsFromDocx(bytes: Uint8Array): Promise<{
         (tagVal.startsWith(MENDELEY_CITATION_TAG_PREFIX) ||
           tagVal.startsWith(MCR_STANDALONE_CITATION_TAG_PREFIX))
       ) {
-        const { html, plainText } = extractSdtRichHtml(sdtContent);
+        const { html, plainText, hasSuperscript } = extractSdtRichHtml(sdtContent);
         citations.push({
           tag: tagVal,
           citationId: extractCitationIdFromTag(tagVal),
           kind: 'citation',
           html,
           plainText,
+          hasSuperscript,
           isStandalone: tagVal.startsWith(MCR_STANDALONE_CITATION_TAG_PREFIX),
         });
         return;
@@ -182,13 +189,14 @@ async function extractSmartSdtsFromDocx(bytes: Uint8Array): Promise<{
         sdtContent &&
         (tagVal === MENDELEY_BIBLIOGRAPHY_TAG || tagVal === MCR_STANDALONE_BIBLIOGRAPHY_TAG)
       ) {
-        const { html, plainText } = extractSdtRichHtml(sdtContent);
+        const { html, plainText, hasSuperscript } = extractSdtRichHtml(sdtContent);
         bibliography = {
           tag: tagVal,
           citationId: null,
           kind: 'bibliography',
           html,
           plainText,
+          hasSuperscript,
           isStandalone: tagVal === MCR_STANDALONE_BIBLIOGRAPHY_TAG,
         };
         return;
@@ -721,13 +729,24 @@ export class OfficeJsWordBridge implements WordHostAdapter {
       controls.load('items/tag');
       await context.sync();
 
+      const citationUpdates: Array<{ cc: Word.ContentControl; updated: ParsedSmartSdtSummary }> = [];
+      const bibControls: Word.ContentControl[] = [];
+
       for (const cc of controls.items) {
         const citId = extractCitationIdFromTag(cc.tag);
         if (citId) {
           const updated = byCitationId.get(citId);
           if (updated) {
-            cc.tag = updated.tag;
-            cc.insertHtml(updated.html, Word.InsertLocation.replace);
+            citationUpdates.push({ cc, updated });
+            // Pass 1: Clear any sticky superscript/subscript/italic/bold on the Word ContentControl
+            // BEFORE replacing HTML so baseline styles (APA, Harvard, Vancouver, IEEE) never inherit
+            // superscript from a previous style (Vancouver-AMA or Nature).
+            if (cc.font) {
+              cc.font.superscript = false;
+              cc.font.subscript = false;
+              cc.font.italic = false;
+              cc.font.bold = false;
+            }
           }
           continue;
         }
@@ -735,11 +754,34 @@ export class OfficeJsWordBridge implements WordHostAdapter {
           updatedSdts.bibliography &&
           (cc.tag === MENDELEY_BIBLIOGRAPHY_TAG || cc.tag === MCR_STANDALONE_BIBLIOGRAPHY_TAG)
         ) {
+          bibControls.push(cc);
+          if (cc.font) {
+            cc.font.superscript = false;
+            cc.font.subscript = false;
+          }
+        }
+      }
+      await context.sync();
+
+      // Pass 2: Insert newly formatted HTML and re-assert baseline when style has no superscript
+      for (const { cc, updated } of citationUpdates) {
+        cc.tag = updated.tag;
+        cc.insertHtml(updated.html, Word.InsertLocation.replace);
+        if (!updated.hasSuperscript && cc.font) {
+          cc.font.superscript = false;
+          cc.font.subscript = false;
+        }
+      }
+
+      if (updatedSdts.bibliography) {
+        const bibHtml = updatedSdts.bibliography.html.replace(/\n/g, '<br/>');
+        for (const cc of bibControls) {
           cc.tag = updatedSdts.bibliography.tag;
-          cc.insertHtml(
-            updatedSdts.bibliography.html.replace(/\n/g, '<br/>'),
-            Word.InsertLocation.replace,
-          );
+          cc.insertHtml(bibHtml, Word.InsertLocation.replace);
+          if (cc.font) {
+            cc.font.superscript = false;
+            cc.font.subscript = false;
+          }
         }
       }
       await context.sync();

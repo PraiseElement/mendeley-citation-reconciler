@@ -121,9 +121,29 @@ export function createWordEl(doc: XmlDocument, localName: string): XmlElement {
   return doc.createElementNS(WORD_MAIN_NS, `w:${localName}`);
 }
 
+function removeDirectWordChildren(parent: XmlElement, localNames: ReadonlyArray<string>): void {
+  for (const name of localNames) {
+    for (const child of getDirectChildren(parent, name)) {
+      parent.removeChild(child);
+    }
+  }
+}
+
+/**
+ * Remove CSL-controlled character formatting flags (`i`, `b`, `vertAlign`) from a `<w:sdtPr>`
+ * `<w:rPr>` element so Word does not force stale superscript/italic/bold onto newly switched styles.
+ */
+export function clearCslCharacterFlagsFromSdtPr(sdtPr: XmlElement): void {
+  const sdtRPr = getDirectChildren(sdtPr, 'rPr')[0];
+  if (!sdtRPr) return;
+  removeDirectWordChildren(sdtRPr, ['i', 'iCs', 'b', 'bCs', 'vertAlign']);
+}
+
 /**
  * Build `<w:r>` runs from RichTextSegments while cloning `<w:rPr>` formatting properties
- * and preserving italics, bold, superscript, tabs, and boundary whitespace.
+ * (font family, size, color) and strictly resetting italics, bold, and superscript per segment
+ * so switching from superscript styles (Vancouver-AMA, Nature) back to baseline styles (IEEE, APA,
+ * Harvard, Vancouver) never leaves sticky superscript formatting behind.
  */
 export function buildFormattedRuns(
   doc: XmlDocument,
@@ -144,15 +164,18 @@ export function buildFormattedRuns(
         ? (templateRPr.cloneNode(true) as XmlElement)
         : createWordEl(doc, 'rPr');
 
-      if (seg.italic && getDirectChildren(rPr, 'i').length === 0) {
+      // Strip any stale character style flags inherited from previous CSL style runs
+      removeDirectWordChildren(rPr, ['i', 'iCs', 'b', 'bCs', 'vertAlign']);
+
+      if (seg.italic) {
         rPr.appendChild(createWordEl(doc, 'i'));
         rPr.appendChild(createWordEl(doc, 'iCs'));
       }
-      if (seg.bold && getDirectChildren(rPr, 'b').length === 0) {
+      if (seg.bold) {
         rPr.appendChild(createWordEl(doc, 'b'));
         rPr.appendChild(createWordEl(doc, 'bCs'));
       }
-      if (seg.superscript && getDirectChildren(rPr, 'vertAlign').length === 0) {
+      if (seg.superscript) {
         const va = createWordEl(doc, 'vertAlign');
         va.setAttribute('w:val', 'superscript');
         rPr.appendChild(va);
