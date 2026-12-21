@@ -370,4 +370,60 @@ ER  -`);
     expect(formatted.clusters.get('c2')?.plainText).toBe('(Smith, 2026b)');
     expect(formatted.clusters.get('c3')?.plainText).toBe('(Smith, 2026c)');
   });
+
+  it('captures embedded citations inside parenthetical prose remarks without eating prose or creating double parentheses', async () => {
+    const bodyXml = `
+      <w:p><w:r><w:t>InhA (</w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>Ki</w:t></w:r><w:r><w:t> = 0.75 nM for the wild-type; Rawat et al., 2003), shows binding.</w:t></w:r></w:p>
+      <w:p><w:r><w:t>Lipophilic substrate-binding channel (cf. alkyl-substituted diaryl ethers; Freundlich et al., 2009), as well as Tyr158.</w:t></w:r></w:p>
+      <w:p><w:r><w:t>Other embedded forms: (as reported by Rawat et al., 2003), (Freundlich et al., 2009, and references therein), and (Smith, 1998, as cited in Jones, 2020).</w:t></w:r></w:p>
+    `;
+
+    const buf = await createCustomDocxBuffer(bodyXml);
+    const manuscript = await loadDocxManuscript(buf);
+    const extracted = extractCitationsFromDocx(manuscript);
+
+    expect(extracted.occurrences.map((o) => ({ raw: o.rawText, mode: o.mode }))).toEqual([
+      { raw: 'Rawat et al., 2003', mode: 'embedded-parenthetical' },
+      { raw: 'Freundlich et al., 2009', mode: 'embedded-parenthetical' },
+      { raw: 'Rawat et al., 2003', mode: 'embedded-parenthetical' },
+      { raw: 'Freundlich et al., 2009', mode: 'embedded-parenthetical' },
+      { raw: 'Smith, 1998', mode: 'embedded-parenthetical' },
+      { raw: 'Jones, 2020', mode: 'embedded-parenthetical' },
+    ]);
+
+    // Verify embedded-parenthetical strips outer parens in APA/Harvard (no double parens!)
+    // while keeping [1] in IEEE and superscript 1 in Nature
+    const refs = parseRis(`TY  - JOUR
+AU  - Rawat, R.
+AU  - Whitty, A.
+AU  - Tonge, P. J.
+TI  - The isoniazid-NAD adduct is a slow, tight-binding inhibitor of InhA
+JO  - PNAS
+PY  - 2003
+ER  -`);
+
+    const apaFmt = formatDocumentCitationsAndBibliography({
+      styleId: 'apa',
+      clusters: [{ citationId: 'e1', mode: 'embedded-parenthetical', items: [{ csl: refs[0]!.csl }] }],
+    });
+    expect(apaFmt.clusters.get('e1')?.plainText).toBe('Rawat et al., 2003');
+
+    const harvardFmt = formatDocumentCitationsAndBibliography({
+      styleId: 'harvard',
+      clusters: [{ citationId: 'e1', mode: 'embedded-parenthetical', items: [{ csl: refs[0]!.csl }] }],
+    });
+    expect(harvardFmt.clusters.get('e1')?.plainText).toBe('Rawat, Whitty, and Tonge, 2003');
+
+    const ieeeFmt = formatDocumentCitationsAndBibliography({
+      styleId: 'ieee',
+      clusters: [{ citationId: 'e1', mode: 'embedded-parenthetical', items: [{ csl: refs[0]!.csl }] }],
+    });
+    expect(ieeeFmt.clusters.get('e1')?.plainText).toBe('[1]');
+
+    const natureFmt = formatDocumentCitationsAndBibliography({
+      styleId: 'nature',
+      clusters: [{ citationId: 'e1', mode: 'embedded-parenthetical', items: [{ csl: refs[0]!.csl }] }],
+    });
+    expect(natureFmt.clusters.get('e1')?.segments[0]?.superscript).toBe(true);
+  });
 });

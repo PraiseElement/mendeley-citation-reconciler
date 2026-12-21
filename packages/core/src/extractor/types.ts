@@ -13,7 +13,11 @@ export interface MinedBibliographyEntry {
   doi: string | null;
 }
 
-export type CitationStyleMode = 'parenthetical' | 'narrative' | 'suppress-author';
+export type CitationStyleMode =
+  | 'parenthetical'
+  | 'narrative'
+  | 'suppress-author'
+  | 'embedded-parenthetical';
 
 export interface ExtractedCitationItem {
   rawItemText: string;

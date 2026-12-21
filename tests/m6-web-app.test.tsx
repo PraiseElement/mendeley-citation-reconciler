@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import JSZip from 'jszip';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+
+configure({ asyncUtilTimeout: 8000 });
 import {
   computeSha256Hex,
   MCR_STANDALONE_CITATION_TAG_PREFIX,

@@ -6,7 +6,7 @@ import { getCslStyleDescriptor, getCslStyleXml } from './styles.js';
 
 export interface FormatClusterInput {
   citationId: string;
-  mode: 'parenthetical' | 'narrative' | 'suppress-author';
+  mode: 'parenthetical' | 'narrative' | 'suppress-author' | 'embedded-parenthetical';
   /** Optional author text used when formatting composite citations under numeric styles */
   narrativeAuthorPrefix?: string;
   items: Array<{
@@ -49,6 +49,43 @@ function getCiteprocEngineCtor(): typeof citeproc.Engine {
     throw new Error('Failed to load citeproc CSL.Engine constructor.');
   }
   return ctor;
+}
+
+function stripBalancedOuterParentheses(segments: RichTextSegment[]): RichTextSegment[] {
+  const plain = segmentsToPlainText(segments);
+  if (plain.length < 2 || !plain.startsWith('(') || !plain.endsWith(')')) {
+    return segments;
+  }
+  let depth = 0;
+  for (let i = 0; i < plain.length; i += 1) {
+    if (plain[i] === '(') depth += 1;
+    else if (plain[i] === ')') depth -= 1;
+    if (depth === 0 && i < plain.length - 1) {
+      return segments;
+    }
+  }
+  if (depth !== 0) return segments;
+
+  const cloned = segments.map((s) => ({ ...s }));
+  for (let i = 0; i < cloned.length; i += 1) {
+    const seg = cloned[i]!;
+    if (seg.text.length > 0) {
+      if (seg.text.startsWith('(')) {
+        seg.text = seg.text.slice(1);
+      }
+      break;
+    }
+  }
+  for (let i = cloned.length - 1; i >= 0; i -= 1) {
+    const seg = cloned[i]!;
+    if (seg.text.length > 0) {
+      if (seg.text.endsWith(')')) {
+        seg.text = seg.text.slice(0, -1);
+      }
+      break;
+    }
+  }
+  return cloned.filter((s) => s.text.length > 0);
 }
 
 /**
@@ -136,7 +173,10 @@ export function formatDocumentCitationsAndBibliography(params: {
             : input.narrativeAuthorPrefix
           : stripped;
       }
-      const segments = parseCiteprocHtmlToSegments(displayHtml);
+      let segments = parseCiteprocHtmlToSegments(displayHtml);
+      if (input?.mode === 'embedded-parenthetical') {
+        segments = stripBalancedOuterParentheses(segments);
+      }
       formattedClusters.set(citationId, {
         citationId,
         rawCiteprocText: rawHtml,

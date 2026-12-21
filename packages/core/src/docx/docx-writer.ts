@@ -131,11 +131,44 @@ interface ExistingSmartSdtRef {
   tagElement: XmlElement;
   tagValue: string;
   citationId: string;
-  mode: 'parenthetical' | 'narrative' | 'suppress-author';
+  mode: 'parenthetical' | 'narrative' | 'suppress-author' | 'embedded-parenthetical';
   items: FormatClusterInput['items'];
   templateRPr: XmlElement | null;
   mendeleyPayload?: NonNullable<ReturnType<typeof decodeMendeleyCitationTag>>;
   mcrPayload?: NonNullable<ReturnType<typeof decodeMcrStandaloneCitationTag>>;
+}
+
+function isSdtEmbeddedInsideParentheses(sdtElement: XmlElement): boolean {
+  let parent = sdtElement.parentNode;
+  while (parent && parent.nodeType === 1 && getLocalName(parent) !== 'p') {
+    parent = parent.parentNode;
+  }
+  if (!parent || parent.nodeType !== 1) return false;
+
+  let beforeText = '';
+  let afterText = '';
+  let seenSelf = false;
+  for (let i = 0; i < parent.childNodes.length; i += 1) {
+    const child = parent.childNodes.item(i);
+    if (!child) continue;
+    if (child === sdtElement) {
+      seenSelf = true;
+      continue;
+    }
+    const t = child.textContent ?? '';
+    if (!seenSelf) beforeText += t;
+    else afterText += t;
+  }
+
+  let openDepth = 0;
+  for (let i = 0; i < beforeText.length; i += 1) {
+    if (beforeText[i] === '(') openDepth += 1;
+    else if (beforeText[i] === ')') openDepth = Math.max(0, openDepth - 1);
+  }
+  if (openDepth <= 0) return false;
+
+  // Verify a closing ')' appears after the SDT in the same paragraph
+  return afterText.includes(')');
 }
 
 function collectExistingSmartElements(doc: XmlDocument): {
@@ -174,6 +207,7 @@ function collectExistingSmartElements(doc: XmlDocument): {
             decoded.citationItems.some((c) => Boolean(c.composite));
           const isSuppress =
             !isComposite && decoded.citationItems.some((c) => Boolean(c['suppress-author']));
+          const isEmbedded = !isComposite && !isSuppress && isSdtEmbeddedInsideParentheses(el);
           const firstRun = getDirectChildren(sdtContent, 'r')[0];
           const templateRPr = firstRun ? (getDirectChildren(firstRun, 'rPr')[0] ?? null) : null;
 
@@ -185,7 +219,13 @@ function collectExistingSmartElements(doc: XmlDocument): {
             tagElement: tagEl,
             tagValue: tagVal,
             citationId: decoded.citationID,
-            mode: isComposite ? 'narrative' : isSuppress ? 'suppress-author' : 'parenthetical',
+            mode: isComposite
+              ? 'narrative'
+              : isSuppress
+                ? 'suppress-author'
+                : isEmbedded
+                  ? 'embedded-parenthetical'
+                  : 'parenthetical',
             items: decoded.citationItems.map((ci) => ({
               csl: ci.itemData,
               locator: ci.locator,

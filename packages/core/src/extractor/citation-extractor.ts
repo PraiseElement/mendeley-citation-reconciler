@@ -133,6 +133,16 @@ const INSTITUTIONAL_NARRATIVE_REGEX = new RegExp(
   'gu',
 );
 
+const EMBEDDED_PERSONAL_IN_PAREN_REGEX = new RegExp(
+  `(?<![\\p{L}\\d])(${AUTHOR_GROUP_SOURCE})\\s*,\\s*(${YEAR_LIST_SOURCE})(${LOCATOR_TAIL_SOURCE})?(?=$|[\\s,;:\\)])`,
+  'gu',
+);
+
+const EMBEDDED_ORG_IN_PAREN_REGEX = new RegExp(
+  `(?<![\\p{L}\\d])([\\p{Lu}][\\p{L}\\p{N}.'’\\-&]*(?:\\s+(?:of|for|and|&|in|on|to|the|[\\p{Lu}][\\p{L}\\p{N}.'’\\-&]*)){1,7})\\s*,\\s*(${YEAR_LIST_SOURCE})(${LOCATOR_TAIL_SOURCE})?(?=$|[\\s,;:\\)])`,
+  'gu',
+);
+
 const ORG_CONNECTOR_WORDS = new Set([
   'of',
   'for',
@@ -603,25 +613,231 @@ function extractFromParagraph(
       items.push(...parsed);
     }
 
-    if (!allValid || items.length === 0) continue;
-
-    claimedSpans.push({ start: span.start, end: span.end });
-    for (const item of items) {
-      enrichCitationItemWithBibliography(item, minedBibliography);
+    if (allValid && items.length > 0) {
+      claimedSpans.push({ start: span.start, end: span.end });
+      for (const item of items) {
+        enrichCitationItemWithBibliography(item, minedBibliography);
+      }
+      occurrences.push({
+        occurrenceId: '',
+        paragraphIndex: para.paragraphIndex,
+        xmlPart: para.xmlPart,
+        containerKind: para.containerKind,
+        startOffset: span.start,
+        endOffset: span.end,
+        rawText: text.slice(span.start, span.end),
+        contextSnippet: buildContextSnippet(text, span.start, span.end),
+        mode: 'parenthetical',
+        items,
+        dedupGroupKey: buildDedupGroupKey(items),
+      });
+      continue;
     }
-    occurrences.push({
-      occurrenceId: '',
-      paragraphIndex: para.paragraphIndex,
-      xmlPart: para.xmlPart,
-      containerKind: para.containerKind,
-      startOffset: span.start,
-      endOffset: span.end,
-      rawText: text.slice(span.start, span.end),
-      contextSnippet: buildContextSnippet(text, span.start, span.end),
-      mode: 'parenthetical',
-      items,
-      dedupGroupKey: buildDedupGroupKey(items),
-    });
+
+    // 1b. Mixed prose + citation(s) inside parentheses:
+    // e.g. "(Ki = 0.75 nM for the wild-type; Rawat et al., 2003)",
+    //      "(cf. alkyl-substituted diaryl ethers; Freundlich et al., 2009)",
+    //      "(as reported by Rawat et al., 2003)",
+    //      "(Rawat et al., 2003, and references therein)",
+    //      "(Smith, 1998, as cited in Jones, 2020)"
+    const innerBaseOffset = span.start + 1;
+    interface ParenSlice {
+      absStart: number;
+      absEnd: number;
+      text: string;
+      parsed: ExtractedCitationItem[] | null;
+    }
+    const slices: ParenSlice[] = [];
+    let cursor = 0;
+    for (let sIdx = 0; sIdx < segments.length; sIdx += 1) {
+      const rawSeg = segments[sIdx]!;
+      const leadingWs = rawSeg.length - rawSeg.trimStart().length;
+      const trimmed = rawSeg.trim();
+      const absStart = innerBaseOffset + cursor + leadingWs;
+      const absEnd = absStart + trimmed.length;
+      slices.push({
+        absStart,
+        absEnd,
+        text: trimmed,
+        parsed: trimmed ? parseParentheticalSegment(trimmed) : null,
+      });
+      cursor += rawSeg.length + 1; // +1 for ';'
+    }
+
+    // Pass A: Group contiguous pure-citation semicolon slices (preserving surrounding prose & formatting!)
+    let idx = 0;
+    while (idx < slices.length) {
+      const current = slices[idx]!;
+      if (!current.parsed) {
+        idx += 1;
+        continue;
+      }
+      const groupStart = current.absStart;
+      let groupEnd = current.absEnd;
+      const groupItems: ExtractedCitationItem[] = [...current.parsed];
+      let j = idx + 1;
+      while (j < slices.length && slices[j]!.parsed) {
+        groupEnd = slices[j]!.absEnd;
+        groupItems.push(...slices[j]!.parsed!);
+        j += 1;
+      }
+
+      if (
+        !overlapsProtectedRange(para, groupStart, groupEnd) &&
+        !overlapsAny(claimedSpans, groupStart, groupEnd)
+      ) {
+        claimedSpans.push({ start: groupStart, end: groupEnd });
+        for (const item of groupItems) {
+          enrichCitationItemWithBibliography(item, minedBibliography);
+        }
+        occurrences.push({
+          occurrenceId: '',
+          paragraphIndex: para.paragraphIndex,
+          xmlPart: para.xmlPart,
+          containerKind: para.containerKind,
+          startOffset: groupStart,
+          endOffset: groupEnd,
+          rawText: text.slice(groupStart, groupEnd),
+          contextSnippet: buildContextSnippet(text, groupStart, groupEnd),
+          mode: 'embedded-parenthetical',
+          items: groupItems,
+          dedupGroupKey: buildDedupGroupKey(groupItems),
+        });
+      }
+      idx = j;
+    }
+
+    // Pass B: Extract embedded "Author, YYYY" or "Org Name, YYYY" citations inside mixed prose slices
+    for (const slice of slices) {
+      if (slice.parsed || !slice.text) continue;
+      if (!/(?:1[89]\d{2}|20\d{2}|2100)/.test(slice.text)) continue;
+
+      // B1. Multi-word institutional embedded citations inside mixed paren prose
+      EMBEDDED_ORG_IN_PAREN_REGEX.lastIndex = 0;
+      for (const om of slice.text.matchAll(EMBEDDED_ORG_IN_PAREN_REGEX)) {
+        const rawPhrase = om[1] ?? '';
+        const rawYears = om[2] ?? '';
+        const rawLocator = om[5];
+        const relStart = om.index ?? -1;
+        if (relStart < 0) continue;
+        const relEnd = relStart + om[0].length;
+
+        const tokenMatches = Array.from(rawPhrase.matchAll(/\S+/g));
+        let firstValidIdx = 0;
+        while (firstValidIdx < tokenMatches.length) {
+          const tok = tokenMatches[firstValidIdx]![0]
+            .toLowerCase()
+            .replace(/^[“"‘']+|[”"’'.,:;]+$/g, '');
+          if (NARRATIVE_LEADING_PROSE_WORDS.has(tok) || ORG_CONNECTOR_WORDS.has(tok)) {
+            firstValidIdx += 1;
+          } else {
+            break;
+          }
+        }
+        if (tokenMatches.length - firstValidIdx < 2) continue;
+        const trimOffset = tokenMatches[firstValidIdx]!.index ?? 0;
+        const candidateOrg = rawPhrase.slice(trimOffset).trim();
+        if (!candidateOrg || !isInstitutionalAuthorName(candidateOrg)) continue;
+
+        const years = parseYearsList(rawYears);
+        if (years.length === 0) continue;
+
+        const absStart = slice.absStart + relStart + trimOffset;
+        const absEnd = slice.absStart + relEnd;
+        if (overlapsProtectedRange(para, absStart, absEnd)) continue;
+        if (overlapsAny(claimedSpans, absStart, absEnd)) continue;
+
+        const { locatorLabel, locator } = parseLocator(rawLocator);
+        const spanText = text.slice(absStart, absEnd);
+        const embeddedItems: ExtractedCitationItem[] = years.map(({ year, yearSuffix }, yIdx) => ({
+          rawItemText: spanText,
+          firstAuthorSurname: candidateOrg,
+          coAuthorSurnames: [],
+          hasEtAl: false,
+          year,
+          yearSuffix,
+          locatorLabel: yIdx === years.length - 1 ? locatorLabel : undefined,
+          locator: yIdx === years.length - 1 ? locator : undefined,
+        }));
+        for (const item of embeddedItems) {
+          enrichCitationItemWithBibliography(item, minedBibliography);
+        }
+        claimedSpans.push({ start: absStart, end: absEnd });
+        occurrences.push({
+          occurrenceId: '',
+          paragraphIndex: para.paragraphIndex,
+          xmlPart: para.xmlPart,
+          containerKind: para.containerKind,
+          startOffset: absStart,
+          endOffset: absEnd,
+          rawText: spanText,
+          contextSnippet: buildContextSnippet(text, absStart, absEnd),
+          mode: 'embedded-parenthetical',
+          items: embeddedItems,
+          dedupGroupKey: buildDedupGroupKey(embeddedItems),
+        });
+      }
+
+      // B2. Personal author embedded citations inside mixed paren prose
+      EMBEDDED_PERSONAL_IN_PAREN_REGEX.lastIndex = 0;
+      for (const pm of slice.text.matchAll(EMBEDDED_PERSONAL_IN_PAREN_REGEX)) {
+        let rawAuthors = pm[1] ?? '';
+        const rawYears = pm[2] ?? '';
+        const rawLocator = pm[5];
+        let relStart = pm.index ?? -1;
+        if (relStart < 0) continue;
+        const relEnd = relStart + pm[0].length;
+
+        while (rawAuthors.includes(',')) {
+          const leadCommaMatch = rawAuthors.match(/^([^,]+),\s+/);
+          if (!leadCommaMatch?.[1]) break;
+          const leadWord = leadCommaMatch[1].trim().toLowerCase().replace(/\.$/, '');
+          if (!NARRATIVE_LEADING_PROSE_WORDS.has(leadWord)) break;
+          rawAuthors = rawAuthors.slice(leadCommaMatch[0].length);
+          relStart += leadCommaMatch[0].length;
+        }
+
+        const parsedAuthors = parseAuthorClause(rawAuthors);
+        if (!parsedAuthors) continue;
+        const years = parseYearsList(rawYears);
+        if (years.length === 0) continue;
+
+        const absStart = slice.absStart + relStart;
+        const absEnd = slice.absStart + relEnd;
+        if (overlapsProtectedRange(para, absStart, absEnd)) continue;
+        if (overlapsAny(claimedSpans, absStart, absEnd)) continue;
+
+        const { locatorLabel, locator } = parseLocator(rawLocator);
+        const spanText = text.slice(absStart, absEnd);
+        const embeddedItems: ExtractedCitationItem[] = years.map(({ year, yearSuffix }, yIdx) => ({
+          rawItemText: spanText,
+          firstAuthorSurname: parsedAuthors.firstAuthorSurname,
+          coAuthorSurnames: parsedAuthors.coAuthorSurnames,
+          hasEtAl: parsedAuthors.hasEtAl,
+          year,
+          yearSuffix,
+          locatorLabel: yIdx === years.length - 1 ? locatorLabel : undefined,
+          locator: yIdx === years.length - 1 ? locator : undefined,
+        }));
+        for (const item of embeddedItems) {
+          enrichCitationItemWithBibliography(item, minedBibliography);
+        }
+        claimedSpans.push({ start: absStart, end: absEnd });
+        occurrences.push({
+          occurrenceId: '',
+          paragraphIndex: para.paragraphIndex,
+          xmlPart: para.xmlPart,
+          containerKind: para.containerKind,
+          startOffset: absStart,
+          endOffset: absEnd,
+          rawText: spanText,
+          contextSnippet: buildContextSnippet(text, absStart, absEnd),
+          mode: 'embedded-parenthetical',
+          items: embeddedItems,
+          dedupGroupKey: buildDedupGroupKey(embeddedItems),
+        });
+      }
+    }
   }
 
   // 2a. Multi-word institutional / corporate narrative citations (e.g. "European Commission (2013)",

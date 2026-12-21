@@ -28,7 +28,7 @@ export interface McrStandaloneCitationItem {
 
 export interface McrStandaloneTagPayload {
   citationID: string;
-  mode: 'parenthetical' | 'narrative' | 'suppress-author';
+  mode: 'parenthetical' | 'narrative' | 'suppress-author' | 'embedded-parenthetical';
   styleId: string;
   citeprocText: string;
   citationItems: McrStandaloneCitationItem[];
@@ -73,7 +73,7 @@ export interface ResolvedCitationItem {
 export interface ResolvedCitationOccurrence {
   citationId: string;
   sdtId: number;
-  mode: 'parenthetical' | 'narrative' | 'suppress-author';
+  mode: 'parenthetical' | 'narrative' | 'suppress-author' | 'embedded-parenthetical';
   items: ResolvedCitationItem[];
   rawCiteprocText: string;
   displaySegments: RichTextSegment[];
