@@ -274,26 +274,111 @@ export function ConvertAndStylePanel({
 
       <section className="mcr-card" aria-labelledby={`${uid}-style-heading`}>
         <h2 id={`${uid}-style-heading`} className="mcr-section-title">
-          Citation Style
+          Citation Style ({styles.length} Formats)
         </h2>
         <p className="mcr-muted">
-          Switch inserted smart citations and bibliography across supported CSL 1.0.2 styles.
+          Switch inserted smart citations and bibliography across {styles.length} supported CSL 1.0.2
+          academic styles.
         </p>
-        <div className="mcr-btn-row">
-          {styles.map((style) => (
-            <button
-              key={style.key}
-              type="button"
-              className={`mcr-btn mcr-btn-sm ${
-                activeStyleId === style.key ? 'mcr-btn-primary' : ''
-              }`}
-              disabled={isBusy || !lastConvertResult}
-              aria-pressed={activeStyleId === style.key}
-              onClick={() => onSwitchStyle(style.key)}
+
+        <div className="mcr-field">
+          <label htmlFor={`${uid}-quick-style-select`}>Quick style selector</label>
+          <select
+            id={`${uid}-quick-style-select`}
+            className="mcr-select"
+            value={activeStyleId}
+            disabled={isBusy || !lastConvertResult}
+            onChange={(e) => onSwitchStyle(e.target.value)}
+          >
+            <optgroup label="Author-Date & Humanities">
+              {styles
+                .filter((s) => s.descriptor.format === 'author-date')
+                .map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.descriptor.title}
+                  </option>
+                ))}
+            </optgroup>
+            <optgroup label="Numbered & Medical / STEM">
+              {styles
+                .filter((s) => s.descriptor.format === 'numeric')
+                .map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.descriptor.title}
+                  </option>
+                ))}
+            </optgroup>
+          </select>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+          <div>
+            <span
+              className="mcr-muted"
+              style={{
+                display: 'block',
+                fontSize: '0.68rem',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                marginBottom: '0.24rem',
+              }}
             >
-              {style.descriptor.title}
-            </button>
-          ))}
+              Author-Date &amp; Humanities
+            </span>
+            <div className="mcr-btn-row">
+              {styles
+                .filter((s) => s.descriptor.format === 'author-date')
+                .map((style) => (
+                  <button
+                    key={style.key}
+                    type="button"
+                    className={`mcr-btn mcr-btn-sm ${
+                      activeStyleId === style.key ? 'mcr-btn-primary' : ''
+                    }`}
+                    disabled={isBusy || !lastConvertResult}
+                    aria-pressed={activeStyleId === style.key}
+                    onClick={() => onSwitchStyle(style.key)}
+                  >
+                    {style.descriptor.title}
+                  </button>
+                ))}
+            </div>
+          </div>
+
+          <div>
+            <span
+              className="mcr-muted"
+              style={{
+                display: 'block',
+                fontSize: '0.68rem',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                marginBottom: '0.24rem',
+              }}
+            >
+              Numbered &amp; Medical / STEM
+            </span>
+            <div className="mcr-btn-row">
+              {styles
+                .filter((s) => s.descriptor.format === 'numeric')
+                .map((style) => (
+                  <button
+                    key={style.key}
+                    type="button"
+                    className={`mcr-btn mcr-btn-sm ${
+                      activeStyleId === style.key ? 'mcr-btn-primary' : ''
+                    }`}
+                    disabled={isBusy || !lastConvertResult}
+                    aria-pressed={activeStyleId === style.key}
+                    onClick={() => onSwitchStyle(style.key)}
+                  >
+                    {style.descriptor.title}
+                  </button>
+                ))}
+            </div>
+          </div>
         </div>
         {lastStyleResult && (
           <p className="mcr-muted">

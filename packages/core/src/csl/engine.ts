@@ -129,9 +129,11 @@ export function formatDocumentCitationsAndBibliography(params: {
       const input = clusterById.get(citationId);
       let displayHtml = rawHtml;
       if (displayHtml.includes('[NO_PRINTED_FORM]')) {
-        const stripped = displayHtml.replace(/\[NO_PRINTED_FORM\]\s*/g, '');
+        const stripped = displayHtml.replace(/\[NO_PRINTED_FORM\]\s*/g, '').trim();
         displayHtml = input?.narrativeAuthorPrefix
-          ? `${input.narrativeAuthorPrefix} ${stripped}`
+          ? stripped
+            ? `${input.narrativeAuthorPrefix} ${stripped}`
+            : input.narrativeAuthorPrefix
           : stripped;
       }
       const segments = parseCiteprocHtmlToSegments(displayHtml);

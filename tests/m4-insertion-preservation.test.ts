@@ -10,6 +10,7 @@ import {
   exportAuditReportCsv,
   exportAuditReportJson,
   extractCitationsFromDocx,
+  listSupportedCslStyles,
   loadDocxManuscript,
   MCR_STANDALONE_BIBLIOGRAPHY_TAG,
   MCR_STANDALONE_CITATION_TAG_PREFIX,
@@ -277,6 +278,43 @@ ER  -
       expect(origUuids.has(uuid)).toBe(true);
       expect(backUuids.has(uuid)).toBe(true);
     }
+  });
+
+  it('switches sequentially across all 16 built-in CSL styles and back to APA with exact superscript/baseline discipline', async () => {
+    const allStyles = listSupportedCslStyles();
+    expect(allStyles).toHaveLength(16);
+
+    const superscriptKeys = new Set(['vancouver-ama', 'nature', 'acs', 'the-lancet']);
+    let currentBytes: Uint8Array = new Uint8Array(
+      await readFile(resolve('tests/fixtures/mendeley-apa.docx')),
+    );
+
+    for (const style of allStyles) {
+      const switched = await switchDocxCitationStyle(currentBytes, style.key);
+      expect(switched.updatedCitationCount).toBe(4);
+      expect(switched.updatedBibliography).toBe(true);
+
+      const zip = await JSZip.loadAsync(switched.updatedBytes);
+      const docXml = await zip.file('word/document.xml')!.async('string');
+      if (superscriptKeys.has(style.key)) {
+        expect(docXml, `${style.key} should use superscript`).toContain(
+          'w:vertAlign w:val="superscript"',
+        );
+      } else {
+        expect(docXml, `${style.key} must not contain superscript`).not.toContain(
+          'w:vertAlign w:val="superscript"',
+        );
+      }
+      currentBytes = switched.updatedBytes;
+    }
+
+    const finalApa = await switchDocxCitationStyle(currentBytes, 'apa');
+    const finalZip = await JSZip.loadAsync(finalApa.updatedBytes);
+    expect(await finalZip.file('word/document.xml')!.async('string')).not.toContain(
+      'w:vertAlign w:val="superscript"',
+    );
+    const finalInspected = await inspectDocxBuffer(finalApa.updatedBytes, 'final-apa-16.docx');
+    expect(finalInspected.sdts[3]?.innerText).toBe('(Trott & Olson, 2010, p. 455)');
   });
 
   it('passes OOXML torture-test preservation, enforces stale checksum guard, and exports CSV/JSON audit reports', async () => {

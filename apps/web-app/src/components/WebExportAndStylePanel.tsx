@@ -339,27 +339,111 @@ export function WebExportAndStylePanel({
 
       <section className="webapp-card" aria-labelledby={`${uid}-style-title`}>
         <h2 id={`${uid}-style-title`} className="webapp-section-title">
-          Citation Style Switcher
+          Citation Style Switcher ({styles.length} Formats)
         </h2>
         <p className="webapp-muted">
-          Switch between author-date and numbered journal formats after conversion; both in-text
-          citations and the generated bibliography update inside the exported document.
+          Switch between {styles.length} author-date and numbered journal formats after conversion;
+          both in-text citations and the generated bibliography update inside the exported document.
         </p>
-        <div className="webapp-btn-row">
-          {styles.map((style) => (
-            <button
-              key={style.key}
-              type="button"
-              className={`webapp-btn webapp-btn-sm${
-                activeStyleId === style.key ? ' webapp-btn-primary' : ''
-              }`}
-              disabled={isBusy || !lastConvertResult}
-              aria-pressed={activeStyleId === style.key}
-              onClick={() => onSwitchStyle(style.key)}
+
+        <div className="webapp-field" style={{ maxWidth: '24rem' }}>
+          <label htmlFor={`${uid}-quick-style-select`}>Quick style selector</label>
+          <select
+            id={`${uid}-quick-style-select`}
+            className="webapp-select"
+            value={activeStyleId}
+            disabled={isBusy || !lastConvertResult}
+            onChange={(e) => onSwitchStyle(e.target.value)}
+          >
+            <optgroup label="Author-Date & Humanities">
+              {styles
+                .filter((s) => s.descriptor.format === 'author-date')
+                .map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.descriptor.title}
+                  </option>
+                ))}
+            </optgroup>
+            <optgroup label="Numbered & Medical / STEM">
+              {styles
+                .filter((s) => s.descriptor.format === 'numeric')
+                .map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.descriptor.title}
+                  </option>
+                ))}
+            </optgroup>
+          </select>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+          <div>
+            <span
+              className="webapp-muted"
+              style={{
+                display: 'block',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                marginBottom: '0.3rem',
+              }}
             >
-              {style.descriptor.title}
-            </button>
-          ))}
+              Author-Date &amp; Humanities
+            </span>
+            <div className="webapp-btn-row">
+              {styles
+                .filter((s) => s.descriptor.format === 'author-date')
+                .map((style) => (
+                  <button
+                    key={style.key}
+                    type="button"
+                    className={`webapp-btn webapp-btn-sm${
+                      activeStyleId === style.key ? ' webapp-btn-primary' : ''
+                    }`}
+                    disabled={isBusy || !lastConvertResult}
+                    aria-pressed={activeStyleId === style.key}
+                    onClick={() => onSwitchStyle(style.key)}
+                  >
+                    {style.descriptor.title}
+                  </button>
+                ))}
+            </div>
+          </div>
+
+          <div>
+            <span
+              className="webapp-muted"
+              style={{
+                display: 'block',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                marginBottom: '0.3rem',
+              }}
+            >
+              Numbered &amp; Medical / STEM
+            </span>
+            <div className="webapp-btn-row">
+              {styles
+                .filter((s) => s.descriptor.format === 'numeric')
+                .map((style) => (
+                  <button
+                    key={style.key}
+                    type="button"
+                    className={`webapp-btn webapp-btn-sm${
+                      activeStyleId === style.key ? ' webapp-btn-primary' : ''
+                    }`}
+                    disabled={isBusy || !lastConvertResult}
+                    aria-pressed={activeStyleId === style.key}
+                    onClick={() => onSwitchStyle(style.key)}
+                  >
+                    {style.descriptor.title}
+                  </button>
+                ))}
+            </div>
+          </div>
         </div>
         {lastStyleResult && (
           <p className="webapp-muted">
