@@ -291,4 +291,83 @@ ER  -`);
     });
     expect(formatted.clusters.get('cit-nhs')?.plainText).toBe('(NHS England, 2023)');
   });
+
+  it('captures 2026a/2026b/2026c and shorthand (2026a, b, c) citations, disambiguates via bibliography mining, and protects numbered References headings', async () => {
+    const bodyXml = `
+      <w:p><w:r><w:t>First report (Smith, 2026a), second report (Smith, 2026b), combined shorthand (Smith, 2026a, b, c), and narrative European Commission (2026a, b).</w:t></w:r></w:p>
+      <w:p><w:r><w:t>5.1 References (Harvard)</w:t></w:r></w:p>
+      <w:p><w:r><w:t>Smith, J. (2026a). Alpha Study on Pharmacy Robotics. </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>BMJ</w:t></w:r><w:r><w:t>, 10, 1–8.</w:t></w:r></w:p>
+      <w:p><w:r><w:t>Smith, J. (2026b). Beta Study on Cold Chain Telemetry. </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>Lancet</w:t></w:r><w:r><w:t>, 12, 9–16.</w:t></w:r></w:p>
+      <w:p><w:r><w:t>Smith, J. (2026c). Gamma Study on Clinical AI Triage. </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>Nature Medicine</w:t></w:r><w:r><w:t>, 14, 17–24.</w:t></w:r></w:p>
+    `;
+
+    const buf = await createCustomDocxBuffer(bodyXml);
+    const manuscript = await loadDocxManuscript(buf);
+    const extracted = extractCitationsFromDocx(manuscript);
+
+    // References section ("5.1 References (Harvard)") must be 100% protected from in-text extraction
+    expect(extracted.bibliographyHeadingParagraphIndex).toBe(1);
+    expect(extracted.protectedBibliographyParagraphIndices).toEqual([1, 2, 3, 4]);
+    expect(extracted.occurrences).toHaveLength(4);
+
+    expect(extracted.occurrences[0]?.items[0]?.yearSuffix).toBe('a');
+    expect(extracted.occurrences[0]?.items[0]?.enrichment?.title).toContain('Alpha Study');
+
+    expect(extracted.occurrences[1]?.items[0]?.yearSuffix).toBe('b');
+    expect(extracted.occurrences[1]?.items[0]?.enrichment?.title).toContain('Beta Study');
+
+    // Shorthand "(Smith, 2026a, b, c)" expands cleanly into 3 enriched items (a, b, c)
+    expect(extracted.occurrences[2]?.items.map((i) => `${i.year}${i.yearSuffix}`)).toEqual([
+      '2026a',
+      '2026b',
+      '2026c',
+    ]);
+    expect(extracted.occurrences[2]?.items[2]?.enrichment?.title).toContain('Gamma Study');
+
+    // Narrative institutional shorthand "European Commission (2026a, b)" expands cleanly into 2 items
+    expect(extracted.occurrences[3]?.rawText).toBe('European Commission (2026a, b)');
+    expect(extracted.occurrences[3]?.items.map((i) => `${i.year}${i.yearSuffix}`)).toEqual([
+      '2026a',
+      '2026b',
+    ]);
+
+    // Verify citeproc-js automatically formats same-author/same-year references as 2026a, 2026b, 2026c
+    const refs = parseRis(`TY  - JOUR
+AU  - Smith, Jane
+TI  - Alpha Study on Pharmacy Robotics
+JO  - BMJ
+PY  - 2026
+ER  -
+
+TY  - JOUR
+AU  - Smith, Jane
+TI  - Beta Study on Cold Chain Telemetry
+JO  - Lancet
+PY  - 2026
+ER  -
+
+TY  - JOUR
+AU  - Smith, Jane
+TI  - Gamma Study on Clinical AI Triage
+JO  - Nature Medicine
+PY  - 2026
+ER  -`);
+
+    const reconciled = reconcileCitations(extracted.occurrences.slice(0, 3), refs);
+    expect(reconciled[0]?.overallStatus).toBe('AUTO_APPROVED');
+    expect(reconciled[1]?.overallStatus).toBe('AUTO_APPROVED');
+    expect(reconciled[2]?.overallStatus).toBe('AUTO_APPROVED');
+
+    const formatted = formatDocumentCitationsAndBibliography({
+      styleId: 'apa',
+      clusters: [
+        { citationId: 'c1', mode: 'parenthetical', items: [{ csl: refs[0]!.csl }] },
+        { citationId: 'c2', mode: 'parenthetical', items: [{ csl: refs[1]!.csl }] },
+        { citationId: 'c3', mode: 'parenthetical', items: [{ csl: refs[2]!.csl }] },
+      ],
+    });
+    expect(formatted.clusters.get('c1')?.plainText).toBe('(Smith, 2026a)');
+    expect(formatted.clusters.get('c2')?.plainText).toBe('(Smith, 2026b)');
+    expect(formatted.clusters.get('c3')?.plainText).toBe('(Smith, 2026c)');
+  });
 });

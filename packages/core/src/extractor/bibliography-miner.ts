@@ -3,7 +3,7 @@ import { normalizeDoi } from '../schema/index.js';
 import type { ExtractedCitationItem, MinedBibliographyEntry } from './types.js';
 
 const BIB_HEADING_REGEX =
-  /^\s*(?:(?:\d+|[IVX]+)\.?\s+)?(?:references|bibliography|works\s+cited|literature\s+cited|reference\s+list)\s*:?\s*$/i;
+  /^\s*(?:(?:section|chapter)\s+)?(?:(?:\d+(?:\.\d+)*|[IVX]+)\.?\s+)?(?:references(?:\s*(?:&|and|\/)\s*bibliography)?|bibliography(?:\s*(?:&|and|\/)\s*references)?|works\s+cited|literature\s+cited|reference\s+list|list\s+of\s+references)(?:\s*\([^)]{1,30}\))?\s*:?\s*$/i;
 
 const POST_BIB_HEADING_REGEX =
   /^\s*(?:(?:\d+|[IVX]+)\.?\s+)?(?:appendix|appendices|supplementary\s+(?:material|information|data)|acknowledg(?:e)?ments|author\s+contributions|conflict(?:s)?\s+of\s+interest|funding|tables|figure\s+legends)\b/i;
@@ -118,14 +118,14 @@ export function parseBibliographyParagraph(
   let authorEnd = -1;
   let afterYearOffset = -1;
 
-  const apaYearMatch = text.match(/\((1[89]\d{2}|20\d{2}|2100)([a-f])?(?:,\s*[A-Za-z]+\s*\d{0,2})?\)/);
+  const apaYearMatch = text.match(/\((1[89]\d{2}|20\d{2}|2100)([a-z])?(?:,\s*[A-Za-z]+\s*\d{0,2})?\)/);
   if (apaYearMatch && apaYearMatch.index !== undefined && apaYearMatch.index > 0) {
     year = Number.parseInt(apaYearMatch[1]!, 10);
     yearSuffix = (apaYearMatch[2] ?? '').toLowerCase();
     authorEnd = apaYearMatch.index;
     afterYearOffset = apaYearMatch.index + apaYearMatch[0].length;
   } else {
-    const standaloneYear = text.match(/\b(1[89]\d{2}|20\d{2}|2100)([a-f])?\b/);
+    const standaloneYear = text.match(/\b(1[89]\d{2}|20\d{2}|2100)([a-z])?\b/);
     if (standaloneYear && standaloneYear.index !== undefined) {
       year = Number.parseInt(standaloneYear[1]!, 10);
       yearSuffix = (standaloneYear[2] ?? '').toLowerCase();

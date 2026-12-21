@@ -108,7 +108,7 @@ const SURNAME_ATOM = `${PARTICLE_PATTERN}\\p{Lu}[\\p{L}'’\\-]*(?:-[\\p{L}]+)*`
 const AUTHOR_GROUP_SOURCE = `(?:${SURNAME_ATOM})(?:,?\\s+[Ee]t\\s+[Aa]l\\.?|(?:,\\s+${SURNAME_ATOM})*(?:,?\\s+(?:&|[Aa]nd)\\s+${SURNAME_ATOM})(?:,?\\s+[Ee]t\\s+[Aa]l\\.?)?)?`;
 
 const YEAR_LIST_SOURCE =
-  '(1[89]\\d{2}|20\\d{2}|2100)([a-f])?(?:\\s*,\\s*(?:1[89]\\d{2}|20\\d{2}|2100)[a-f]?)*';
+  '(1[89]\\d{2}|20\\d{2}|2100)([a-z])?(?:\\s*(?:,\\s*(?:(?:1[89]\\d{2}|20\\d{2}|2100)[a-z]?|[a-z](?![\\p{L}]))|[–\\-]\\s*[a-z](?![\\p{L}])))*';
 
 const LOCATOR_TAIL_SOURCE =
   '(?:\\s*[,:]\\s*(?:[Pp][Pp]?\\.?|[Pp]ages?|[Cc]haps?\\.?|[Cc]hapters?|[Ff]igs?\\.?|[Ff]igures?|[Ss]ecs?\\.?|[Ss]ections?)?\\s*\\d+(?:\\s*[–\\-]\\s*\\d+)?)';
@@ -392,11 +392,51 @@ function parseAuthorClause(rawAuthors: string): {
 
 function parseYearsList(rawYears: string): Array<{ year: number; yearSuffix: string }> {
   const result: Array<{ year: number; yearSuffix: string }> = [];
-  for (const m of rawYears.matchAll(/(1[89]\d{2}|20\d{2}|2100)([a-f])?/gi)) {
-    result.push({
-      year: Number.parseInt(m[1]!, 10),
-      yearSuffix: (m[2] ?? '').toLowerCase(),
-    });
+  const parts = rawYears
+    .split(/\s*,\s*/)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+
+  let lastYear: number | null = null;
+  for (const part of parts) {
+    // Handle suffix ranges like "2026a-c" or "2026a–c"
+    const rangeMatch = part.match(/^(1[89]\d{2}|20\d{2}|2100)([a-z])\s*[–\-]\s*([a-z])$/i);
+    if (rangeMatch?.[1] && rangeMatch[2] && rangeMatch[3]) {
+      const year = Number.parseInt(rangeMatch[1], 10);
+      const startCode = rangeMatch[2].toLowerCase().charCodeAt(0);
+      const endCode = rangeMatch[3].toLowerCase().charCodeAt(0);
+      lastYear = year;
+      if (endCode >= startCode && endCode - startCode <= 10) {
+        for (let c = startCode; c <= endCode; c += 1) {
+          result.push({ year, yearSuffix: String.fromCharCode(c) });
+        }
+      } else {
+        result.push({ year, yearSuffix: rangeMatch[2].toLowerCase() });
+        result.push({ year, yearSuffix: rangeMatch[3].toLowerCase() });
+      }
+      continue;
+    }
+
+    // Handle full year with optional suffix ("2026", "2026a", "2026b")
+    const fullMatch = part.match(/^(1[89]\d{2}|20\d{2}|2100)([a-z])?$/i);
+    if (fullMatch?.[1]) {
+      const year = Number.parseInt(fullMatch[1], 10);
+      lastYear = year;
+      result.push({
+        year,
+        yearSuffix: (fullMatch[2] ?? '').toLowerCase(),
+      });
+      continue;
+    }
+
+    // Handle shorthand suffix continuing the previous year ("2026a, b, c")
+    const suffixOnly = part.match(/^([a-z])$/i);
+    if (suffixOnly?.[1] && lastYear !== null) {
+      result.push({
+        year: lastYear,
+        yearSuffix: suffixOnly[1].toLowerCase(),
+      });
+    }
   }
   return result;
 }
