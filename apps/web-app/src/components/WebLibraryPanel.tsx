@@ -204,10 +204,14 @@ export function WebLibraryPanel({
     return tokens.accessToken;
   };
 
-  const loadCollections = async (tokenOverride?: string) => {
-    const client = new MendeleyApiClient({
+  const createMendeleyClient = (tokenOverride?: string) =>
+    new MendeleyApiClient({
       accessToken: tokenOverride ?? (() => getValidToken()),
+      apiProxyUrl: '/api/mendeley-proxy',
     });
+
+  const loadCollections = async (tokenOverride?: string) => {
+    const client = createMendeleyClient(tokenOverride);
     const [nextGroups, nextFolders] = await Promise.all([
       client.listGroups(),
       client.listFolders(),
@@ -219,6 +223,7 @@ export function WebLibraryPanel({
       `Connected to Mendeley (${nextFolders.length} collections, ${nextGroups.length} groups).`,
       'success',
     );
+    return client;
   };
 
   const exchangeCode = async (code: string, returnedState?: string) => {
@@ -236,7 +241,17 @@ export function WebLibraryPanel({
       });
       tokenStoreRef.current.setTokens(tokens);
       setPendingAuthCode('');
-      await loadCollections(tokens.accessToken);
+      const client = await loadCollections(tokens.accessToken);
+      if (references.length === 0) {
+        const docs = await client.listDocuments();
+        if (docs.length > 0) {
+          onReplaceReferences(docs, 'Mendeley API (All)');
+          onNotify(
+            `Connected to Mendeley and loaded ${docs.length} references with live Document UUIDs.`,
+            'success',
+          );
+        }
+      }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'OAuth token exchange failed.', 'error');
     } finally {
@@ -345,7 +360,7 @@ export function WebLibraryPanel({
   const handleLoadMendeleyDocs = async () => {
     setIsBusy(true);
     try {
-      const client = new MendeleyApiClient({ accessToken: () => getValidToken() });
+      const client = createMendeleyClient();
       const docs = await client.listDocuments({
         folderId: selectedFolderId || undefined,
         groupId: selectedGroupId || undefined,

@@ -200,10 +200,14 @@ export function LibraryPanel({
     return tokens.accessToken;
   };
 
-  const loadGroupsAndFolders = async (accessTokenOverride?: string) => {
-    const client = new MendeleyApiClient({
+  const createMendeleyClient = (accessTokenOverride?: string) =>
+    new MendeleyApiClient({
       accessToken: accessTokenOverride ?? (() => getValidAccessToken()),
+      apiProxyUrl: '/api/mendeley-proxy',
     });
+
+  const loadGroupsAndFolders = async (accessTokenOverride?: string) => {
+    const client = createMendeleyClient(accessTokenOverride);
     const [nextGroups, nextFolders] = await Promise.all([
       client.listGroups(),
       client.listFolders(),
@@ -215,6 +219,7 @@ export function LibraryPanel({
       `Connected to Mendeley (${nextFolders.length} collections, ${nextGroups.length} groups).`,
       'success',
     );
+    return client;
   };
 
   const exchangeCode = async (code: string, returnedState?: string) => {
@@ -232,7 +237,17 @@ export function LibraryPanel({
       });
       tokenStoreRef.current.setTokens(tokens);
       setPendingAuthCode('');
-      await loadGroupsAndFolders(tokens.accessToken);
+      const client = await loadGroupsAndFolders(tokens.accessToken);
+      if (references.length === 0) {
+        const docs = await client.listDocuments();
+        if (docs.length > 0) {
+          onReplaceReferences(docs, 'Mendeley API (All)');
+          onNotify(
+            `Connected to Mendeley and loaded ${docs.length} references with live Document UUIDs.`,
+            'success',
+          );
+        }
+      }
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : 'Mendeley OAuth code exchange failed.',
@@ -357,9 +372,7 @@ export function LibraryPanel({
   const handleLoadMendeleyDocs = async () => {
     setIsBusy(true);
     try {
-      const client = new MendeleyApiClient({
-        accessToken: () => getValidAccessToken(),
-      });
+      const client = createMendeleyClient();
       const docs = await client.listDocuments({
         folderId: selectedFolderId || undefined,
         groupId: selectedGroupId || undefined,

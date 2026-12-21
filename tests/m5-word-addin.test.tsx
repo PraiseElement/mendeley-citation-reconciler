@@ -645,4 +645,134 @@ ER  -`,
       ).toBeTruthy();
     });
   });
+
+  it('completes Office Dialog OAuth login without Chromium Illegal invocation error and falls back to /api/mendeley-proxy on CORS block', async () => {
+    const docxBytes = await createDefaultPreviewDocx();
+    installOfficeAndWordMocks(docxBytes);
+
+    // Attach Office.context.ui.displayDialogAsync simulating user approving Mendeley account
+    const officeGlobal = (globalThis as unknown as { Office: Record<string, unknown> }).Office as {
+      context: {
+        ui?: {
+          displayDialogAsync: ReturnType<typeof vi.fn>;
+        };
+      };
+    };
+    officeGlobal.context.ui = {
+      displayDialogAsync: vi.fn(
+        (
+          authUrl: string,
+          _opts: unknown,
+          cb: (res: { status: string; value: unknown }) => void,
+        ) => {
+          const parsedAuth = new URL(authUrl);
+          const state = parsedAuth.searchParams.get('state');
+          let messageHandler: ((arg: { message: string }) => void) | null = null;
+          cb({
+            status: 'succeeded',
+            value: {
+              addEventHandler: (_evt: string, handler: (arg: { message: string }) => void) => {
+                messageHandler = handler;
+                // Simulate Mendeley redirecting to oauth-callback.html and sending code+state
+                queueMicrotask(() => {
+                  messageHandler?.({
+                    message: JSON.stringify({
+                      type: 'mcr-mendeley-oauth-callback',
+                      code: 'live-oauth-code-28940',
+                      state,
+                      error: null,
+                      errorDescription: null,
+                    }),
+                  });
+                });
+              },
+              close: vi.fn(),
+            },
+          });
+        },
+      ),
+    };
+
+    // Strict Chromium / WebView2 window.fetch: throws "Illegal invocation" if `this` is a class instance!
+    // Also simulates browser CORS preflight TypeError on direct api.mendeley.com calls so /api/mendeley-proxy is exercised.
+    const strictChromiumFetch = vi.fn(async function (
+      this: unknown,
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> {
+      if (this !== undefined && this !== globalThis && this !== window) {
+        throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+      }
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/mendeley-oauth-token')) {
+        if (init?.method === 'POST') {
+          return new Response(
+            JSON.stringify({
+              access_token: 'oauth-live-token-28940',
+              refresh_token: 'oauth-refresh-28940',
+              token_type: 'bearer',
+              expires_in: 3600,
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ ok: true, hasServerSecret: false }), { status: 200 });
+      }
+      if (url.startsWith('https://api.mendeley.com/')) {
+        // Simulate cross-origin CORS preflight block in WebView2
+        throw new TypeError('Failed to fetch');
+      }
+      if (url.startsWith('/api/mendeley-proxy')) {
+        const pathParam = decodeURIComponent(url.split('path=')[1] ?? '');
+        if (pathParam.startsWith('/groups')) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (pathParam.startsWith('/folders')) {
+          return new Response(JSON.stringify([{ id: 'fld-28940', name: 'Project II Refs' }]), {
+            status: 200,
+          });
+        }
+        if (pathParam.startsWith('/documents')) {
+          return new Response(
+            JSON.stringify([
+              {
+                id: '22222222-3333-4444-8555-666666666666',
+                type: 'journal',
+                title: 'Hallmarks of Cancer: The Next Generation',
+                authors: [
+                  { first_name: 'Douglas', last_name: 'Hanahan' },
+                  { first_name: 'Robert', last_name: 'Weinberg' },
+                ],
+                year: 2011,
+                source: 'Cell',
+                identifiers: { doi: '10.1016/j.cell.2011.02.013' },
+              },
+            ]),
+            { status: 200 },
+          );
+        }
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', strictChromiumFetch);
+
+    const liveBridge = new OfficeJsWordBridge();
+    await liveBridge.detectWordHost();
+    render(<WordAddinApp bridge={liveBridge} />);
+
+    fireEvent.change(screen.getByLabelText(/Mendeley Client ID/i), {
+      target: { value: '28940' },
+    });
+    fireEvent.change(screen.getByLabelText(/Client Secret/i), {
+      target: { value: 'session-only-secret' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Connect to Mendeley/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Connected')).toBeTruthy();
+      expect(screen.getByText(/Loaded References \(1\)/i)).toBeTruthy();
+      expect(screen.getByText(/UUID Parity \(Mode 1\)/i)).toBeTruthy();
+    });
+  });
 });

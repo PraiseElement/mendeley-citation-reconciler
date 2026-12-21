@@ -100,10 +100,13 @@ async function postTokenRequest(
   bodyParams: URLSearchParams,
 ): Promise<MendeleyTokenSet> {
   const endpoint = config.tokenProxyUrl ?? config.tokenUrl ?? DEFAULT_MENDELEY_TOKEN_URL;
-  const fetchFn = config.fetchFn ?? globalThis.fetch;
-  if (!fetchFn) {
+  const customFetch = config.fetchFn;
+  if (!customFetch && typeof globalThis.fetch !== 'function') {
     throw new MendeleyOAuthError('Global fetch API is unavailable for OAuth token exchange.');
   }
+  const fetchFn = customFetch
+    ? (input: RequestInfo | URL, init?: RequestInit) => customFetch.call(globalThis, input, init)
+    : (input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init);
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/x-www-form-urlencoded',

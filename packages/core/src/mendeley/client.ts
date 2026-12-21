@@ -17,6 +17,8 @@ export class MendeleyApiError extends Error {
 export interface MendeleyApiClientOptions {
   accessToken: string | (() => Promise<string> | string);
   baseUrl?: string;
+  /** Optional same-origin read-only proxy endpoint (e.g. `/api/mendeley-proxy`) used if browser CORS blocks direct requests */
+  apiProxyUrl?: string;
   fetchFn?: typeof fetch;
   pageLimit?: number;
 }
@@ -45,8 +47,10 @@ export function parseNextLinkHeader(linkHeader: string | null): string | null {
 export class MendeleyApiClient {
   private readonly getToken: () => Promise<string> | string;
   private readonly baseUrl: string;
-  private readonly fetchFn: typeof fetch;
+  private readonly apiProxyUrl: string | null;
+  private readonly fetchFn: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   private readonly pageLimit: number;
+  private useProxy = false;
 
   constructor(options: MendeleyApiClientOptions) {
     this.getToken =
@@ -54,23 +58,59 @@ export class MendeleyApiClient {
         ? options.accessToken
         : () => options.accessToken as string;
     this.baseUrl = (options.baseUrl ?? DEFAULT_MENDELEY_API_BASE_URL).replace(/\/+$/, '');
-    const resolvedFetch = options.fetchFn ?? globalThis.fetch;
-    if (!resolvedFetch) {
+    this.apiProxyUrl = options.apiProxyUrl?.trim() ? options.apiProxyUrl.trim() : null;
+    const customFetch = options.fetchFn;
+    if (!customFetch && typeof globalThis.fetch !== 'function') {
       throw new Error('Global fetch API is unavailable for MendeleyApiClient.');
     }
-    this.fetchFn = resolvedFetch;
+    // Always invoke globalThis.fetch with globalThis as receiver so Chromium / WebView2
+    // never throws "TypeError: Failed to execute 'fetch' on 'Window': Illegal invocation".
+    this.fetchFn = customFetch
+      ? (input: RequestInfo | URL, init?: RequestInit) => customFetch.call(globalThis, input, init)
+      : (input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init);
     this.pageLimit = options.pageLimit ?? 200;
+  }
+
+  private buildProxiedUrl(targetUrl: string): string | null {
+    if (!this.apiProxyUrl) return null;
+    try {
+      const parsed = new URL(targetUrl);
+      const baseOrigin = new URL(this.baseUrl).origin;
+      if (parsed.origin !== baseOrigin) return null;
+      const sep = this.apiProxyUrl.includes('?') ? '&' : '?';
+      return `${this.apiProxyUrl}${sep}path=${encodeURIComponent(`${parsed.pathname}${parsed.search}`)}`;
+    } catch {
+      return null;
+    }
   }
 
   private async getJson<T>(url: string, acceptHeader: string): Promise<{ data: T; nextUrl: string | null }> {
     const token = await this.getToken();
-    const response = await this.fetchFn(url, {
+    const requestInit: RequestInit = {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: acceptHeader,
       },
-    });
+    };
+
+    let response: Response;
+    const proxiedUrl = this.buildProxiedUrl(url);
+    if (this.useProxy && proxiedUrl) {
+      response = await this.fetchFn(proxiedUrl, requestInit);
+    } else {
+      try {
+        response = await this.fetchFn(url, requestInit);
+      } catch (err) {
+        // Browser CORS preflight block on api.mendeley.com throws TypeError; fall back to same-origin proxy
+        if (proxiedUrl) {
+          this.useProxy = true;
+          response = await this.fetchFn(proxiedUrl, requestInit);
+        } else {
+          throw err;
+        }
+      }
+    }
 
     if (!response.ok) {
       throw new MendeleyApiError(
