@@ -685,7 +685,7 @@ export async function applyReconciledCitationsToDocx(
         const bibRPr = extractFirstParagraphRPr(existingBibP) ?? sampleBodyRPr;
         clearElementChildren(bibContent);
         for (const entrySegments of formatted.bibliographyEntries) {
-          bibContent.appendChild(buildBibliographyParagraph(docXml, entrySegments, 480, bibRPr));
+          bibContent.appendChild(buildBibliographyParagraph(docXml, entrySegments, undefined, bibRPr));
         }
       }
     } else if (bibOption === 'replace-plain-text' && bibMining.headingParagraphIndex !== null) {
@@ -892,7 +892,7 @@ export async function switchDocxCitationStyle(
       const bibRPr = existingBibRPr ?? fallbackCitRPr;
       clearElementChildren(bibContent);
       for (const entrySegments of formatted.bibliographyEntries) {
-        bibContent.appendChild(buildBibliographyParagraph(docXml, entrySegments, 480, bibRPr));
+        bibContent.appendChild(buildBibliographyParagraph(docXml, entrySegments, undefined, bibRPr));
       }
       updatedBibliography = true;
     }

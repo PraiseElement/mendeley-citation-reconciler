@@ -29,6 +29,15 @@ afterEach(() => {
   document.documentElement.removeAttribute('data-theme');
 });
 
+interface MockBibParagraph {
+  leftIndent?: number;
+  firstLineIndent?: number;
+  spaceBefore?: number;
+  spaceAfter?: number;
+  alignment?: unknown;
+  font: { name?: string; size?: number; color?: string };
+}
+
 interface MockContentControl {
   tag: string;
   title: string;
@@ -42,6 +51,10 @@ interface MockContentControl {
     italic: boolean;
     bold: boolean;
     load?: ReturnType<typeof vi.fn>;
+  };
+  paragraphs: {
+    items: MockBibParagraph[];
+    load: ReturnType<typeof vi.fn>;
   };
   insertHtml: ReturnType<typeof vi.fn>;
 }
@@ -118,8 +131,14 @@ function installOfficeAndWordMocks(initialDocxBytes: Uint8Array) {
           bold: false,
           load: vi.fn(),
         },
+        paragraphs: {
+          items: [],
+          load: vi.fn(),
+        },
         insertHtml: vi.fn((html: string) => {
           cc.html = html;
+          const pMatches = html.match(/<p\b[^>]*>[\s\S]*?<\/p>/gi) ?? [];
+          cc.paragraphs.items = pMatches.map(() => ({ font: {} }));
           // Simulate Word resetting unstyled HTML to Calibri 10pt unless explicit inline font style is present!
           if (!/font-family:\s*"Times New Roman"/i.test(html)) {
             cc.font.name = 'Calibri';
@@ -241,6 +260,19 @@ describe('Milestone 5 — Word Add-in Bridge & UI Journeys', () => {
     expect(convertRes.preservation.passed).toBe(true);
     expect(
       mocks.contentControls.some((cc) => cc.tag.startsWith(MENDELEY_CITATION_TAG_PREFIX)),
+    ).toBe(true);
+
+    // Verify Word Live bibliography uses separate hanging-indent <p> paragraphs (never a flat <br/> block)
+    const bibCc = mocks.contentControls.find((cc) => cc.tag === 'MENDELEY_BIBLIOGRAPHY');
+    expect(bibCc).toBeTruthy();
+    expect(bibCc!.html).not.toContain('<br/>');
+    expect(bibCc!.html).toContain('margin-left: 36pt');
+    expect(bibCc!.html).toContain('text-indent: -36pt');
+    expect(bibCc!.paragraphs.items.length).toBeGreaterThanOrEqual(2);
+    expect(
+      bibCc!.paragraphs.items.every(
+        (p) => p.leftIndent === 36 && p.firstLineIndent === -36 && p.spaceAfter === 6,
+      ),
     ).toBe(true);
 
     mocks.setBytes(convertRes.reconciledBytes);

@@ -209,19 +209,49 @@ export function buildFormattedRuns(
 /**
  * Build a hanging-indent bibliography `<w:p>` paragraph element from RichTextSegments,
  * preserving the manuscript's base font family, size, and color when `templateRPr` is provided.
+ *
+ * - Author-date styles (APA, Harvard, Chicago, MLA, etc.) default to a 0.5 in (720 twips) hanging indent.
+ * - Numbered flush styles containing a leading tab (`1.\t...`, `[1]\t...`) default to a 0.33 in (480 twips)
+ *   hanging indent with a matching left tab stop so wrapped lines align cleanly under the author text.
+ * - Every entry includes 6 pt (120 twips) spacing after and left alignment so references never collapse
+ *   into an unbroken block.
  */
 export function buildBibliographyParagraph(
   doc: XmlDocument,
   segments: RichTextSegment[],
-  hangingTwips = 480,
+  hangingTwips?: number,
   templateRPr: XmlElement | null = null,
+  spaceAfterTwips = 120,
 ): XmlElement {
+  const hasTab = segments.some((s) => s.text.includes('\t'));
+  const resolvedHanging = hangingTwips ?? (hasTab ? 480 : 720);
+
   const pEl = createWordEl(doc, 'p');
   const pPr = createWordEl(doc, 'pPr');
+
+  if (hasTab) {
+    const tabs = createWordEl(doc, 'tabs');
+    const tab = createWordEl(doc, 'tab');
+    tab.setAttribute('w:val', 'left');
+    tab.setAttribute('w:pos', String(resolvedHanging));
+    tabs.appendChild(tab);
+    pPr.appendChild(tabs);
+  }
+
+  const spacing = createWordEl(doc, 'spacing');
+  spacing.setAttribute('w:before', '0');
+  spacing.setAttribute('w:after', String(spaceAfterTwips));
+  pPr.appendChild(spacing);
+
   const ind = createWordEl(doc, 'ind');
-  ind.setAttribute('w:hanging', String(hangingTwips));
-  ind.setAttribute('w:left', String(hangingTwips));
+  ind.setAttribute('w:left', String(resolvedHanging));
+  ind.setAttribute('w:hanging', String(resolvedHanging));
   pPr.appendChild(ind);
+
+  const jc = createWordEl(doc, 'jc');
+  jc.setAttribute('w:val', 'left');
+  pPr.appendChild(jc);
+
   pEl.appendChild(pPr);
 
   for (const run of buildFormattedRuns(doc, segments, templateRPr)) {

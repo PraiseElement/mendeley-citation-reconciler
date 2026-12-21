@@ -412,4 +412,58 @@ ER  -
     expect(jsonParsed.totalConverted).toBe(3);
     expect(jsonParsed.preservationPassed).toBe(true);
   });
+
+  it('formats bibliography entries with Mendeley-grade hanging indentation, spacing, and tab stops across author-date and numbered styles', async () => {
+    const docxBytes = await createManuscriptZip({
+      bodyXml: `
+        <w:p><w:r><w:t>Cancer biology framework (Hanahan &amp; Weinberg, 2011) and AlphaFold structure prediction (Jumper et al., 2021).</w:t></w:r></w:p>
+      `,
+    });
+    const manuscript = await loadDocxManuscript(docxBytes);
+    const extracted = extractCitationsFromDocx(manuscript);
+    const reconciled = reconcileCitations(extracted.occurrences, CORPUS_LIBRARY);
+
+    const decisions = reconciled
+      .filter((r) => r.overallStatus === 'AUTO_APPROVED')
+      .map((r) => ({
+        occurrence: r.occurrence,
+        items: r.itemResults.map((ir) => ({
+          reference: ir.topCandidate!.reference,
+          locator: ir.extractedItem.locator,
+          locatorLabel: ir.extractedItem.locatorLabel,
+          suppressAuthor: r.occurrence.mode === 'suppress-author',
+          composite: r.occurrence.mode === 'narrative',
+        })),
+      }));
+
+    const apaRes = await applyReconciledCitationsToDocx({
+      originalBytes: docxBytes,
+      decisions,
+      styleId: 'apa',
+      adapterMode: 'auto',
+      bibliographyOption: 'append-if-missing',
+    });
+
+    const apaZip = await JSZip.loadAsync(apaRes.reconciledBytes);
+    const apaXml = await apaZip.file('word/document.xml')!.async('string');
+    const apaBibStart = apaXml.indexOf('MENDELEY_BIBLIOGRAPHY');
+    expect(apaBibStart).toBeGreaterThan(-1);
+    const apaBibSlice = apaXml.slice(apaBibStart);
+    expect(apaBibSlice).toContain('w:left="720"');
+    expect(apaBibSlice).toContain('w:hanging="720"');
+    expect(apaBibSlice).toContain('w:after="120"');
+    expect(apaBibSlice).toContain('w:val="left"');
+
+    // Switch to Vancouver (numbered flush style) -> 480 twips hanging indent + matching left tab stop
+    const vanRes = await switchDocxCitationStyle(apaRes.reconciledBytes, 'vancouver');
+    const vanZip = await JSZip.loadAsync(vanRes.updatedBytes);
+    const vanXml = await vanZip.file('word/document.xml')!.async('string');
+    const vanBibStart = vanXml.indexOf('MENDELEY_BIBLIOGRAPHY');
+    expect(vanBibStart).toBeGreaterThan(-1);
+    const vanBibSlice = vanXml.slice(vanBibStart);
+    expect(vanBibSlice).toContain('w:left="480"');
+    expect(vanBibSlice).toContain('w:hanging="480"');
+    expect(vanBibSlice).toContain('w:pos="480"');
+    expect(vanBibSlice).toContain('w:after="120"');
+  });
 });

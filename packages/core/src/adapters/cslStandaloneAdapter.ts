@@ -113,7 +113,7 @@ export class CslStandaloneAdapter implements CitationAdapter {
 
     const sdtContent = createWordEl(doc, 'sdtContent');
     for (const entrySegments of entries) {
-      sdtContent.appendChild(buildBibliographyParagraph(doc, entrySegments, 480, templateRPr));
+      sdtContent.appendChild(buildBibliographyParagraph(doc, entrySegments, undefined, templateRPr));
     }
     if (entries.length === 0) {
       sdtContent.appendChild(createWordEl(doc, 'p'));

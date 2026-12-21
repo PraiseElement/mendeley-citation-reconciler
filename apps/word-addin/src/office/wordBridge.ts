@@ -162,6 +162,13 @@ function extractCitationIdFromTag(tagValue: string): string | null {
   return null;
 }
 
+interface ParsedBibliographyEntry {
+  html: string;
+  plainText: string;
+  hangingTwips: number;
+  hasTab: boolean;
+}
+
 interface ParsedSmartSdtSummary {
   tag: string;
   citationId: string | null;
@@ -170,6 +177,152 @@ interface ParsedSmartSdtSummary {
   plainText: string;
   hasSuperscript: boolean;
   isStandalone: boolean;
+  bibliographyEntries?: ParsedBibliographyEntry[];
+}
+
+function buildFontStyleRules(font?: WordFontSnapshot): string[] {
+  if (!font) return [];
+  const rules: string[] = [];
+  if (font.name) {
+    const escapedFont = font.name.replace(/"/g, "'");
+    rules.push(`font-family: "${escapedFont}"`);
+  }
+  if (typeof font.size === 'number' && Number.isFinite(font.size) && font.size > 0) {
+    rules.push(`font-size: ${font.size}pt`);
+  }
+  if (font.color) {
+    rules.push(`color: ${font.color}`);
+  }
+  return rules;
+}
+
+/**
+ * Build genuine multi-paragraph HTML with explicit Word hanging-indent CSS for
+ * bibliography Content Controls so Word renders each reference as its own
+ * hanging-indented paragraph (matching Mendeley Cite) instead of a `<br/>` block.
+ */
+export function buildWordBibliographyHtml(
+  summary: Pick<ParsedSmartSdtSummary, 'html' | 'bibliographyEntries'>,
+  font?: WordFontSnapshot,
+): string {
+  const fontRules = buildFontStyleRules(font);
+  const entries = summary.bibliographyEntries;
+  if (entries && entries.length > 0) {
+    return entries
+      .map((entry) => {
+        const indentPt = Math.round((entry.hangingTwips / 20) * 10) / 10;
+        const pRules = [
+          'margin-top: 0pt',
+          'margin-right: 0pt',
+          'margin-bottom: 6pt',
+          `margin-left: ${indentPt}pt`,
+          `text-indent: -${indentPt}pt`,
+          'text-align: left',
+          'mso-para-margin-top: 0pt',
+          'mso-para-margin-bottom: 6.0pt',
+          ...fontRules,
+        ];
+        return `<p style="${pRules.join('; ')}">${entry.html}</p>`;
+      })
+      .join('');
+  }
+
+  // Fallback if entries were not individually parsed: split on newlines into `<p>` blocks
+  const lines = summary.html
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return wrapHtmlWithWordFont(summary.html, font);
+  return lines
+    .map((line) => {
+      const pRules = [
+        'margin-top: 0pt',
+        'margin-right: 0pt',
+        'margin-bottom: 6pt',
+        'margin-left: 36pt',
+        'text-indent: -36pt',
+        'text-align: left',
+        'mso-para-margin-top: 0pt',
+        'mso-para-margin-bottom: 6.0pt',
+        ...fontRules,
+      ];
+      return `<p style="${pRules.join('; ')}">${line}</p>`;
+    })
+    .join('');
+}
+
+async function applyBibliographyParagraphFormatting(
+  context: Word.RequestContext,
+  cc: Word.ContentControl,
+  font: WordFontSnapshot,
+  hangingPoints: number,
+  spaceAfterPoints = 6,
+): Promise<void> {
+  applyWordFontToControl(cc, font, false);
+  const paragraphsCollection = (
+    cc as unknown as {
+      paragraphs?: {
+        load?: (props: string) => void;
+        items?: Array<{
+          leftIndent?: number;
+          firstLineIndent?: number;
+          spaceBefore?: number;
+          spaceAfter?: number;
+          alignment?: unknown;
+          font?: { name?: string; size?: number; color?: string };
+        }>;
+      };
+    }
+  ).paragraphs;
+  if (!paragraphsCollection?.load) return;
+
+  paragraphsCollection.load('items');
+  await context.sync();
+
+  const leftAlign =
+    (typeof Word !== 'undefined' &&
+      (Word as unknown as { Alignment?: { left?: unknown } }).Alignment?.left) ||
+    'Left';
+
+  for (const p of paragraphsCollection.items ?? []) {
+    p.leftIndent = hangingPoints;
+    p.firstLineIndent = -hangingPoints;
+    p.spaceBefore = 0;
+    p.spaceAfter = spaceAfterPoints;
+    p.alignment = leftAlign;
+    if (p.font) {
+      if (font.name) p.font.name = font.name;
+      if (typeof font.size === 'number' && Number.isFinite(font.size) && font.size > 0) {
+        p.font.size = font.size;
+      }
+      if (font.color) p.font.color = font.color;
+    }
+  }
+}
+
+function extractBibliographyEntries(sdtContent: XmlElement): ParsedBibliographyEntry[] {
+  const entries: ParsedBibliographyEntry[] = [];
+  for (const pEl of getDirectChildren(sdtContent, 'p')) {
+    const { html, plainText } = extractSdtRichHtml(pEl);
+    if (!plainText.trim()) continue;
+    const hasTab = plainText.includes('\t');
+    const pPr = getDirectChildren(pEl, 'pPr')[0];
+    const ind = pPr ? getDirectChildren(pPr, 'ind')[0] : undefined;
+    const rawHanging = ind ? Number.parseInt(getAttr(ind, 'hanging') ?? '', 10) : Number.NaN;
+    const hangingTwips =
+      Number.isFinite(rawHanging) && rawHanging > 0 ? rawHanging : hasTab ? 480 : 720;
+    const htmlWithWordTabs = html.replace(
+      /&#9;/g,
+      '<span style="mso-tab-count:1">&#9;</span>',
+    );
+    entries.push({
+      html: htmlWithWordTabs,
+      plainText,
+      hangingTwips,
+      hasTab,
+    });
+  }
+  return entries;
 }
 
 function extractSdtRichHtml(sdtContent: XmlElement): {
@@ -266,6 +419,7 @@ async function extractSmartSdtsFromDocx(bytes: Uint8Array): Promise<{
         (tagVal === MENDELEY_BIBLIOGRAPHY_TAG || tagVal === MCR_STANDALONE_BIBLIOGRAPHY_TAG)
       ) {
         const { html, plainText, hasSuperscript } = extractSdtRichHtml(sdtContent);
+        const bibliographyEntries = extractBibliographyEntries(sdtContent);
         bibliography = {
           tag: tagVal,
           citationId: null,
@@ -274,6 +428,7 @@ async function extractSmartSdtsFromDocx(bytes: Uint8Array): Promise<{
           plainText,
           hasSuperscript,
           isStandalone: tagVal === MCR_STANDALONE_BIBLIOGRAPHY_TAG,
+          bibliographyEntries,
         };
         return;
       }
@@ -791,17 +946,17 @@ export class OfficeJsWordBridge implements WordHostAdapter {
           (c) =>
             c.tag === MENDELEY_BIBLIOGRAPHY_TAG || c.tag === MCR_STANDALONE_BIBLIOGRAPHY_TAG,
         );
-        const bibHtml = wrapHtmlWithWordFont(
-          targetSdts.bibliography.html.replace(/\n/g, '<br/>'),
-          fallbackBodyFont,
-        );
+        const bibHtml = buildWordBibliographyHtml(targetSdts.bibliography, fallbackBodyFont);
+        const defaultHangingTwips =
+          targetSdts.bibliography.bibliographyEntries?.[0]?.hangingTwips ?? 720;
+        const hangingPoints = Math.round((defaultHangingTwips / 20) * 10) / 10;
         if (bibCc) {
           bibCc.tag = targetSdts.bibliography.tag;
           if (targetSdts.bibliography.isStandalone) {
             bibCc.title = result.managedLabel;
           }
           bibCc.insertHtml(bibHtml, Word.InsertLocation.replace);
-          applyWordFontToControl(bibCc, fallbackBodyFont, false);
+          await applyBibliographyParagraphFormatting(context, bibCc, fallbackBodyFont, hangingPoints);
           await context.sync();
         } else {
           const endRange = context.document.body.insertParagraph(
@@ -814,7 +969,12 @@ export class OfficeJsWordBridge implements WordHostAdapter {
             newBibCc.title = result.managedLabel;
           }
           newBibCc.insertHtml(bibHtml, Word.InsertLocation.replace);
-          applyWordFontToControl(newBibCc, fallbackBodyFont, false);
+          await applyBibliographyParagraphFormatting(
+            context,
+            newBibCc,
+            fallbackBodyFont,
+            hangingPoints,
+          );
           await context.sync();
         }
       }
@@ -895,15 +1055,18 @@ export class OfficeJsWordBridge implements WordHostAdapter {
       }
 
       if (updatedSdts.bibliography) {
-        const rawBibHtml = updatedSdts.bibliography.html.replace(/\n/g, '<br/>');
+        const defaultHangingTwips =
+          updatedSdts.bibliography.bibliographyEntries?.[0]?.hangingTwips ?? 720;
+        const hangingPoints = Math.round((defaultHangingTwips / 20) * 10) / 10;
         for (const cc of bibControls) {
           const savedBibFont = readWordFontSnapshot(
             cc.font as unknown as { name?: unknown; size?: unknown; color?: unknown },
             fallbackBodyFont,
           );
+          const styledBibHtml = buildWordBibliographyHtml(updatedSdts.bibliography, savedBibFont);
           cc.tag = updatedSdts.bibliography.tag;
-          cc.insertHtml(wrapHtmlWithWordFont(rawBibHtml, savedBibFont), Word.InsertLocation.replace);
-          applyWordFontToControl(cc, savedBibFont, false);
+          cc.insertHtml(styledBibHtml, Word.InsertLocation.replace);
+          await applyBibliographyParagraphFormatting(context, cc, savedBibFont, hangingPoints);
         }
       }
       await context.sync();
