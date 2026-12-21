@@ -316,7 +316,10 @@ describe('Milestone 5 — Word Add-in Bridge & UI Journeys', () => {
     });
     expect(screen.getAllByText(/Mendeley Cite/i).length).toBeGreaterThanOrEqual(1);
 
-    // Switch live style from APA to IEEE
+    // Switch live style from APA to IEEE and verify Mendeley Cite AppSource redirect link is available
+    expect(
+      screen.getByRole('link', { name: /Get Mendeley Cite Add-in/i }).getAttribute('href'),
+    ).toContain('WA104382081');
     fireEvent.click(screen.getByRole('button', { name: /IEEE/i }));
 
     await waitFor(() => {

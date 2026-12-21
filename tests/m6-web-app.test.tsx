@@ -138,6 +138,9 @@ describe('Milestone 6 — Standalone Web App (Zero Word / Office.js Dependency)'
     await waitFor(() => {
       expect(screen.getByText(/Formatted In-Text Citations Preview \(vancouver\)/i)).toBeTruthy();
     });
+    expect(
+      screen.getByRole('link', { name: /Open Mendeley Cite on AppSource/i }).getAttribute('href'),
+    ).toContain('WA104382081');
 
     // Trigger DOCX, CSV, and JSON exports
     fireEvent.click(screen.getByRole('button', { name: /Download Reconciled \.docx/i }));

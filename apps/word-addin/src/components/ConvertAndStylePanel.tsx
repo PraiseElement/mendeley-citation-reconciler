@@ -23,6 +23,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   DownloadIcon,
+  ExternalLinkIcon,
   RefreshIcon,
   ShieldCheckIcon,
   XCircleIcon,
@@ -387,6 +388,49 @@ export function ConvertAndStylePanel({
             {lastStyleResult.updatedBibliography ? ' and bibliography' : ''}.
           </p>
         )}
+
+        <div
+          style={{
+            padding: '0.55rem 0.65rem',
+            borderRadius: 'var(--mcr-radius-sm)',
+            background: 'var(--mcr-surface-subtle)',
+            border: '1px solid var(--mcr-border)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.38rem',
+          }}
+        >
+          <strong style={{ fontSize: '0.76rem' }}>
+            Need another journal format? Continue in Mendeley Cite
+          </strong>
+          <p className="mcr-muted" style={{ margin: 0 }}>
+            {lastConvertResult?.adapterMode === 'csl-standalone'
+              ? 'To switch into 8,000+ custom journal styles inside Mendeley Cite, connect your Mendeley API library in the Library tab and convert in Native Mendeley Cite (v3) mode, then open References -> Mendeley Cite -> Citation Settings in Word.'
+              : 'For 8,000+ additional journal styles, open References -> Mendeley Cite -> Citation Settings -> Change citation style in Word (works natively when converted with a Mendeley API library).'}
+          </p>
+          <div className="mcr-btn-row">
+            <a
+              href="https://appsource.microsoft.com/en-us/product/office/WA104382081"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mcr-btn mcr-btn-sm"
+              style={{ textDecoration: 'none' }}
+            >
+              <span>Get Mendeley Cite Add-in</span>
+              <ExternalLinkIcon size={11} />
+            </a>
+            <a
+              href="https://www.mendeley.com/reference-management/mendeley-cite"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mcr-btn mcr-btn-sm"
+              style={{ textDecoration: 'none' }}
+            >
+              <span>Mendeley Cite Guide</span>
+              <ExternalLinkIcon size={11} />
+            </a>
+          </div>
+        </div>
 
         {preview.citations.length > 0 && (
           <div>

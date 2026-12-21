@@ -22,6 +22,7 @@ import {
   CheckCircleIcon,
   CheckIcon,
   DownloadIcon,
+  ExternalLinkIcon,
   RefreshIcon,
   ShieldCheckIcon,
   XCircleIcon,
@@ -452,6 +453,39 @@ export function WebExportAndStylePanel({
             {lastStyleResult.updatedBibliography ? ' and bibliography' : ''}.
           </p>
         )}
+
+        <div className="webapp-support-note" style={{ alignItems: 'flex-start' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.42rem', width: '100%' }}>
+            <div>
+              <strong>Need another journal format? Continue in Mendeley Cite (8,000+ styles):</strong>{' '}
+              {lastConvertResult?.adapterMode === 'csl-standalone'
+                ? 'Offline RIS/BibTeX exports use MCR Standalone CSL controls for the 16 built-in styles above. To switch into 8,000+ specialized journal styles in Mendeley Cite, connect your Mendeley API library in Step 2 before converting, download the reconciled .docx, and open References -> Mendeley Cite -> Citation Settings in Microsoft Word.'
+                : 'Download your reconciled .docx, open it in Microsoft Word, and launch References -> Mendeley Cite -> Citation Settings -> Change citation style to apply any of Mendeley Cite’s 8,000+ journal styles (supported natively on Mendeley-UUID exports).'}
+            </div>
+            <div className="webapp-btn-row">
+              <a
+                href="https://appsource.microsoft.com/en-us/product/office/WA104382081"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="webapp-btn webapp-btn-sm"
+                style={{ textDecoration: 'none' }}
+              >
+                <span>Open Mendeley Cite on AppSource</span>
+                <ExternalLinkIcon size={12} />
+              </a>
+              <a
+                href="https://www.mendeley.com/reference-management/mendeley-cite"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="webapp-btn webapp-btn-sm"
+                style={{ textDecoration: 'none' }}
+              >
+                <span>Mendeley Cite Guide</span>
+                <ExternalLinkIcon size={12} />
+              </a>
+            </div>
+          </div>
+        </div>
 
         {docPreview.citations.length > 0 && (
           <div>
