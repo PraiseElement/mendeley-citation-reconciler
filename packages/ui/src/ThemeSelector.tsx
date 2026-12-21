@@ -13,7 +13,7 @@ export function ThemeSelector({
 }: ThemeSelectorProps) {
   return (
     <div className="mcr-ui-theme-switch" role="group" aria-label={ariaLabel}>
-      {(['system', 'light', 'dark'] as const).map((mode) => (
+      {(['light', 'dark', 'system'] as const).map((mode) => (
         <button
           key={mode}
           type="button"

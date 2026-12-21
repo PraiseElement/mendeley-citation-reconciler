@@ -85,7 +85,7 @@ export function WebApp({
   onExport,
 }: WebAppProps) {
   const [tab, setTab] = useState<WebAppTab>(initialTab);
-  const [theme, setTheme] = useState<ThemePreference>('system');
+  const [theme, setTheme] = useState<ThemePreference>('light');
   const [session, setSession] = useState<WebManuscriptSession | null>(null);
   const [references, setReferences] = useState<CanonicalReference[]>(initialReferences);
   const [sourceLabel, setSourceLabel] = useState<string>(

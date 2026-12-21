@@ -222,7 +222,9 @@ describe('Milestone 5 — Word Add-in Bridge & UI Journeys', () => {
 
     render(<WordAddinApp bridge={previewBridge} initialReferences={CORPUS_LIBRARY} />);
 
-    // Verify Light / Dark / Auto theme toggle
+    // Verify Light is default, plus Light / Dark / Auto theme toggle
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(screen.getByRole('button', { name: 'Light' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Dark' }));
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
     fireEvent.click(screen.getByRole('button', { name: 'Light' }));

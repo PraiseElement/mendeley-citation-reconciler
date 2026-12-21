@@ -59,7 +59,9 @@ describe('Milestone 6 — Standalone Web App (Zero Word / Office.js Dependency)'
     const exported: WebExportPayload[] = [];
     render(<WebApp onExport={(payload) => exported.push(payload)} />);
 
-    // Verify theme selector (Auto / Light / Dark)
+    // Verify Light is default, plus theme selector (Light / Dark / Auto)
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(screen.getByRole('button', { name: 'Light' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Dark' }));
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
     fireEvent.click(screen.getByRole('button', { name: 'Light' }));

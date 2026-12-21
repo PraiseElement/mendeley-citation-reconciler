@@ -64,7 +64,7 @@ export function WordAddinApp({
   });
 
   const [tab, setTab] = useState<TaskPaneTab>(initialTab);
-  const [theme, setTheme] = useState<AddinTheme>('system');
+  const [theme, setTheme] = useState<AddinTheme>('light');
   const [references, setReferences] = useState<CanonicalReference[]>(initialReferences);
   const [librarySourceLabel, setLibrarySourceLabel] = useState<string>(
     initialReferences.length > 0 ? 'Preloaded library' : 'None loaded',
