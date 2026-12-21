@@ -30,8 +30,13 @@ describe('Word Add-in Manifests, Office.js Loading & Design System Integrity', (
       path.join(rootDir, 'apps/word-addin/public/manifest.xml'),
       'utf-8',
     );
+    const installerProdXml = fs.readFileSync(
+      path.join(rootDir, 'word-addin-installer/mcr-word-addin-manifest.xml'),
+      'utf-8',
+    );
 
     expect(prodXml).toBe(publicProdXml);
+    expect(prodXml).toBe(installerProdXml);
 
     for (const [label, xml, expectedOrigin] of [
       ['dev', devXml, 'https://localhost:3001'],
